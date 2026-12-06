@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { useStore } from "../context/StoreContext";
 import Icon from "./Icons";
 
@@ -29,12 +29,14 @@ const SERVICE_PILLS = [
   { id: "full", label: "Full White-Glove", desc: "End-to-end luxury management & guest care" }
 ];
 
+const BASE_VIP_CITIES = ["Jaipur", "Udaipur", "Delhi", "Goa", "Mumbai", "Jodhpur"];
+
 export default function VipModal({ isOpen, onClose }) {
   const { s, set } = useStore();
 
   const [services, setServices] = useState(["venues", "decor"]);
   const [coupleName, setCoupleName] = useState(
-    s.couple && !s.couple.includes("Aarohi") && s.couple !== "Royal Wedding Celebration" ? s.couple : ""
+    s.couple && s.couple !== "Royal Wedding Celebration" ? s.couple : ""
   );
   const [city, setCity] = useState(s.city || "Jaipur");
   const [budgetTier, setBudgetTier] = useState("₹25 - ₹40 Lakhs (Balanced Royal)");
@@ -42,23 +44,52 @@ export default function VipModal({ isOpen, onClose }) {
   const [phone, setPhone] = useState("");
   const [contactMode, setContactMode] = useState("WhatsApp");
   const [copiedCode, setCopiedCode] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [formError, setFormError] = useState("");
   const [imgFailed, setImgFailed] = useState(false);
+  const copyTimerRef = useRef(null);
+
+  const cityOptions = useMemo(() => {
+    const normalized = s.city === "Delhi NCR" ? "Delhi" : s.city;
+    return Array.from(new Set([...BASE_VIP_CITIES, normalized, city].filter(Boolean)));
+  }, [s.city, city]);
 
   // Sync latest couple name & city whenever modal opens so edits made on Dashboard reflect here
   useEffect(() => {
     if (!isOpen) return;
-    if (s.couple && !s.couple.includes("Aarohi") && s.couple !== "Royal Wedding Celebration") {
+    const details = s.conciergeDetails;
+    if (details?.coupleName) {
+      setCoupleName(details.coupleName);
+    } else if (s.couple && s.couple !== "Royal Wedding Celebration") {
       setCoupleName(s.couple);
     }
-    if (s.city) {
-      setCity(s.city === "Delhi NCR" ? "Delhi" : s.city);
-    }
+    const targetCity = details?.city || (s.city === "Delhi NCR" ? "Delhi" : s.city);
+    if (targetCity) setCity(targetCity);
+    if (Array.isArray(details?.services) && details.services.length) setServices(details.services);
+    if (details?.budgetTier) setBudgetTier(details.budgetTier);
+    if (details?.guests) setGuests(details.guests);
+    if (details?.phone) setPhone(details.phone);
+    if (details?.contactMode) setContactMode(details.contactMode);
     setFormError("");
     setImgFailed(false);
-    setSubmitted(Boolean(s.conciergeRequested));
-  }, [isOpen, s.couple, s.city, s.conciergeRequested]);
+    setCopiedCode(false);
+    setEditing(false);
+  }, [isOpen, s.couple, s.city, s.conciergeDetails]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   if (!isOpen) return null;
 
@@ -86,7 +117,7 @@ export default function VipModal({ isOpen, onClose }) {
     }
 
     const assignedDirector = VIP_DIRECTORS[city === "Jaipur" || city === "Udaipur" ? 0 : 1];
-    const refCode = `VIP-ROYAL-${Math.floor(1000 + Math.random() * 9000)}`;
+    const refCode = s.conciergeDetails?.refCode || `VIP-ROYAL-${Math.floor(1000 + Math.random() * 9000)}`;
 
     set({
       couple: cleanCouple,
@@ -105,25 +136,49 @@ export default function VipModal({ isOpen, onClose }) {
       }
     });
 
-    setSubmitted(true);
+    setEditing(false);
   };
 
-  const handleResetConcierge = () => {
-    set({ conciergeRequested: false, conciergeDetails: null });
-    setSubmitted(false);
+  const handleModifyConcierge = () => {
+    setEditing(true);
+    setFormError("");
   };
 
-  const handleCopyCode = (code) => {
-    navigator.clipboard?.writeText(code);
+  const handleCopyCode = async (code) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = code;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+    } catch {
+      // Fallback ignored if browser blocks clipboard API
+    }
     setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 2000);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedCode(false), 2500);
   };
+
+  const showSuccessView = Boolean(s.conciergeRequested && s.conciergeDetails && !editing);
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="luxury-vip-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="modal-overlay" role="presentation" onClick={onClose}>
+      <div
+        className="luxury-vip-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="vip-modal-title"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Close Button */}
-        <button className="vip-modal-close" onClick={onClose} aria-label="Close modal">
+        <button type="button" className="vip-modal-close" onClick={onClose} aria-label="Close modal">
           <Icon name="x" size={18} />
         </button>
 
@@ -132,7 +187,7 @@ export default function VipModal({ isOpen, onClose }) {
           <div className="crest-halo">
             <Icon name="crown" size={30} color="var(--gold-rich)" />
           </div>
-          <h2>SubhVivah VIP Vivah Concierge</h2>
+          <h2 id="vip-modal-title">SubhVivah VIP Vivah Concierge</h2>
           <span className="vip-crest-tagline">
             White-Glove Royal Wedding Management &bull; Direct Rate Protection
           </span>
@@ -142,7 +197,7 @@ export default function VipModal({ isOpen, onClose }) {
         </div>
 
         {/* Active Consultation Status View */}
-        {(submitted || s.conciergeRequested) && s.conciergeDetails ? (
+        {showSuccessView ? (
           <div className="vip-success-container">
             <div className="vip-assigned-badge">
               <span className="pulse-dot-green"></span>
@@ -255,7 +310,7 @@ export default function VipModal({ isOpen, onClose }) {
               <button
                 type="button"
                 className="btn ghost"
-                onClick={handleResetConcierge}
+                onClick={handleModifyConcierge}
                 style={{ padding: "10px 18px", fontSize: "0.84rem" }}
               >
                 Modify Consultation Request
@@ -325,7 +380,7 @@ export default function VipModal({ isOpen, onClose }) {
               <div className="form-group">
                 <label className="vip-field-label">Preferred Destination City</label>
                 <select value={city} onChange={(e) => setCity(e.target.value)}>
-                  {["Jaipur", "Udaipur", "Delhi", "Goa", "Mumbai", "Jodhpur"].map((c) => (
+                  {cityOptions.map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>
@@ -389,10 +444,26 @@ export default function VipModal({ isOpen, onClose }) {
             </div>
 
             {/* Submit CTA */}
-            <button type="submit" className="vip-modal-submit-btn">
-              <Icon name="crown" size={16} />
-              <span>Confirm 1-on-1 VIP Director Allocation (Complimentary)</span>
-            </button>
+            <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+              <button type="submit" className="vip-modal-submit-btn" style={{ flex: 1 }}>
+                <Icon name="crown" size={16} />
+                <span>
+                  {editing
+                    ? "Update VIP Consultation Details"
+                    : "Confirm 1-on-1 VIP Director Allocation (Complimentary)"}
+                </span>
+              </button>
+              {editing && (
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => setEditing(false)}
+                  style={{ padding: "12px 16px" }}
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
           </form>
         )}
       </div>

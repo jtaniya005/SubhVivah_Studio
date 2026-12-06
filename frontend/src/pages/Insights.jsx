@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "../context/StoreContext";
 import Card from "../components/Card";
@@ -6,6 +6,8 @@ import Icon from "../components/Icons";
 import VendorCard from "../components/VendorCard";
 import { VENDORS, CAT_PLAN, POPULAR_PACKAGES, THEMES, CATS } from "../data/mockData";
 import { inr, COL } from "../utils/helpers";
+
+const STANDARD_CITIES = ["Jaipur", "Udaipur", "Delhi", "Goa", "Mumbai", "Jodhpur"];
 
 const THEME_MAPPING = {
   "Royal Heritage": { category: "Royal", desc: "Palatial courtyards, heritage lighting & regal grand stages" },
@@ -29,9 +31,33 @@ function Insights() {
   const spentPercent = totalBudget > 0 ? Math.round((totalSpent / totalBudget) * 100) : 0;
 
   const availableCities = useMemo(() => {
-    const unique = Array.from(new Set(allVendors.map((v) => v.city).filter(Boolean)));
-    return unique.length > 0 ? unique : ["Jaipur", "Udaipur", "Delhi"];
-  }, [allVendors]);
+    const vendorCities = allVendors.map((v) => v.city).filter(Boolean);
+    return Array.from(new Set([...vendorCities, ...STANDARD_CITIES, s.city].filter(Boolean)));
+  }, [allVendors, s.city]);
+
+  const [shortlistNotice, setShortlistNotice] = useState("");
+  const prevSavedRef = useRef(savedList);
+  const noticeTimerRef = useRef(null);
+
+  useEffect(() => {
+    const prev = prevSavedRef.current || [];
+    if (savedList.length > prev.length) {
+      const addedId = savedList.find((id) => !prev.some((x) => String(x) === String(id)));
+      const addedVendor = allVendors.find((v) => String(v.id) === String(addedId));
+      if (addedVendor) {
+        setShortlistNotice(`${addedVendor.name} added to your shortlist. Showing your next best match.`);
+        if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = setTimeout(() => setShortlistNotice(""), 3200);
+      }
+    }
+    prevSavedRef.current = savedList;
+  }, [savedList, allVendors]);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
 
   // 1. PREFERRED WEDDING THEMES ANALYSIS
   const themesData = useMemo(() => {
@@ -533,6 +559,13 @@ function Insights() {
         <p className="muted" style={{ margin: "0 0 16px", fontSize: "0.86rem", lineHeight: 1.5 }}>
           Handpicked partners aligned with your destination city, budget comfort zone, and selected aesthetic.
         </p>
+
+        {shortlistNotice && (
+          <div className="ok" role="status" style={{ marginBottom: "14px", display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <Icon name="checkCircle" size={15} color="var(--teal)" />
+            <span>{shortlistNotice}</span>
+          </div>
+        )}
 
         {suggestedVendors.length === 0 ? (
           <div className="empty" style={{ padding: "24px 12px" }}>

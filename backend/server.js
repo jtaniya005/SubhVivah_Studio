@@ -21,6 +21,9 @@ dotenv.config(); // fallback to root .env
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+if (process.env.VERCEL || process.env.TRUST_PROXY === "1") {
+  app.set("trust proxy", 1);
+}
 
 const allowedOrigins = new Set(
   [
@@ -40,7 +43,9 @@ const corsOptions = {
     if (isLocalDevOrigin(normalized) || isProjectVercelOrigin(normalized) || allowedOrigins.has(normalized)) {
       return callback(null, true);
     }
-    return callback(new Error("CORS policy: Origin not allowed."));
+    const err = new Error("CORS policy: Origin not allowed.");
+    err.status = 403;
+    return callback(err);
   },
   methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization"]
@@ -58,10 +63,17 @@ app.use(async (_req, _res, next) => {
   next();
 });
 
+const getClientIp = (req) => {
+  if (process.env.VERCEL || process.env.TRUST_PROXY === "1") {
+    return String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 100);
+  }
+  return String(req.socket?.remoteAddress || req.ip || "unknown").slice(0, 100);
+};
+
 // Lightweight in-memory rate limiter for auth endpoints (25 req / 15 min per IP)
 const authRateMap = new Map();
 function authRateLimit(req, res, next) {
-  const ip = String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "unknown").split(",")[0].trim();
+  const ip = getClientIp(req);
   const key = `${req.path}:${ip}`;
   const now = Date.now();
   const windowMs = 15 * 60 * 1000;
@@ -154,6 +166,11 @@ app.get("/api/health", (_req, res) => {
 
 app.get("/api/vendors", async (req, res) => {
   try {
+    for (const key of ["cat", "city", "theme"]) {
+      if (req.query[key] !== undefined && typeof req.query[key] !== "string") {
+        return res.status(400).json({ error: `Invalid query parameter: ${key}` });
+      }
+    }
     const vendors = await store.listVendors(req.query);
     res.json(vendors);
   } catch (error) {
@@ -216,7 +233,7 @@ app.post("/api/auth/register", authRateLimit, async (req, res) => {
     };
 
     const now = new Date();
-    const ip = req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "";
+    const ip = getClientIp(req);
     const userAgent = req.headers["user-agent"] || "";
 
     const user = await store.createUser({
@@ -262,7 +279,7 @@ app.post("/api/auth/login", authRateLimit, async (req, res) => {
     }
 
     const now = new Date();
-    const ip = req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "";
+    const ip = getClientIp(req);
     const userAgent = req.headers["user-agent"] || "";
 
     const user = await store.findUserByEmail(cleanEmail);
@@ -326,6 +343,11 @@ app.get("/api/plan", optionalUser, async (req, res) => {
 
 app.put("/api/plan", requireUser, async (req, res) => {
   try {
+    const existingUser = await store.findUserById(req.user.userId);
+    if (!existingUser) {
+      return res.status(401).json({ error: "Account not found. Please sign in again." });
+    }
+
     const body = req.body || {};
     const allowedFields = [
       "couple",
@@ -374,12 +396,29 @@ app.put("/api/plan", requireUser, async (req, res) => {
       if (!Array.isArray(update.guests)) {
         return res.status(400).json({ error: "Guests must be an array." });
       }
-      update.guests = update.guests
-        .filter((g) => g && typeof g.name === "string" && g.name.trim())
-        .map((g) => ({
+      const validSides = new Set(["Bride", "Groom"]);
+      const validRsvps = new Set(["Yes", "Pending", "No"]);
+      const sanitizedGuests = [];
+      for (const g of update.guests) {
+        if (!g || typeof g.name !== "string" || !g.name.trim()) continue;
+        const side = g.side === undefined ? "Bride" : g.side;
+        const rsvp = g.rsvp === undefined ? "Pending" : g.rsvp;
+        if (!validSides.has(side)) {
+          return res.status(400).json({ error: `Invalid guest side "${side}". Must be Bride or Groom.` });
+        }
+        if (!validRsvps.has(rsvp)) {
+          return res.status(400).json({ error: `Invalid guest RSVP "${rsvp}". Must be Yes, Pending, or No.` });
+        }
+        const tableNum = g.table === undefined ? 1 : Number(g.table);
+        sanitizedGuests.push({
           ...g,
-          name: g.name.trim()
-        }));
+          name: g.name.trim(),
+          side,
+          rsvp,
+          table: Number.isFinite(tableNum) && tableNum >= 1 ? Math.round(tableNum) : 1
+        });
+      }
+      update.guests = sanitizedGuests;
     }
 
     if (update.events !== undefined) {
@@ -394,7 +433,7 @@ app.put("/api/plan", requireUser, async (req, res) => {
           tasks: Array.isArray(ev.tasks)
             ? ev.tasks
                 .filter((t) => t && typeof t.t === "string" && t.t.trim())
-                .map((t) => ({ ...t, t: t.t.trim(), who: (t.who || "Couple").trim() || "Couple", done: Boolean(t.done) }))
+                .map((t) => ({ ...t, t: t.t.trim(), who: String(t.who || "Couple").trim() || "Couple", done: Boolean(t.done) }))
             : []
         }));
     }
@@ -415,25 +454,32 @@ app.put("/api/plan", requireUser, async (req, res) => {
 // ============================================================
 
 app.post("/api/admin/login", authRateLimit, (req, res) => {
-  const { email, password } = req.body || {};
-  const expectedEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
-  const expectedPassword = process.env.ADMIN_PASSWORD || "";
+  try {
+    const { email, password } = req.body || {};
+    if (typeof email !== "string" || typeof password !== "string") {
+      return res.status(400).json({ error: "Admin email and password must be valid text strings." });
+    }
+    const expectedEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+    const expectedPassword = process.env.ADMIN_PASSWORD || "";
 
-  if (!expectedEmail || !expectedPassword) {
-    return res.status(500).json({ error: "Admin credentials are not configured on the server." });
+    if (!expectedEmail || !expectedPassword) {
+      return res.status(500).json({ error: "Admin credentials are not configured on the server." });
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!safeEqual(cleanEmail, expectedEmail) || !safeEqual(password, expectedPassword)) {
+      return res.status(401).json({ error: "Invalid admin credentials." });
+    }
+
+    const token = signToken({ role: "admin", email: expectedEmail }, 60 * 60 * 12);
+    res.json({
+      message: "Admin authenticated",
+      token,
+      admin: { email: expectedEmail }
+    });
+  } catch (error) {
+    res.status(400).json({ error: error.message || "Invalid login request." });
   }
-
-  const cleanEmail = (email || "").trim().toLowerCase();
-  if (!safeEqual(cleanEmail, expectedEmail) || !safeEqual(password || "", expectedPassword)) {
-    return res.status(401).json({ error: "Invalid admin credentials." });
-  }
-
-  const token = signToken({ role: "admin", email: expectedEmail }, 60 * 60 * 12);
-  res.json({
-    message: "Admin authenticated",
-    token,
-    admin: { email: expectedEmail }
-  });
 });
 
 app.get("/api/admin/verify", requireAdmin, (req, res) => {
@@ -550,17 +596,17 @@ app.post("/api/admin/vendors", requireAdmin, async (req, res) => {
 
     const vendor = await store.createVendor({
       name: cleanName,
-      cat: req.body.cat || "Venue",
-      city: (req.body.city || "Jaipur").trim(),
+      cat: typeof req.body.cat === "string" && req.body.cat.trim() ? req.body.cat.trim() : "Venue",
+      city: String(req.body.city || "Jaipur").trim() || "Jaipur",
       rating: safeRating,
       base: safeBase,
       themes: Array.isArray(req.body.themes) ? req.body.themes : ["Royal Heritage"],
       pk: Array.isArray(req.body.pk) ? req.body.pk : [],
       verified: req.body.verified !== undefined ? Boolean(req.body.verified) : true,
-      tagline: (req.body.tagline || "").trim(),
-      exp: (req.body.exp || "5+ yrs").trim(),
+      tagline: String(req.body.tagline || "").trim(),
+      exp: String(req.body.exp || "5+ yrs").trim() || "5+ yrs",
       verifiedPoints: Array.isArray(req.body.verifiedPoints) ? req.body.verifiedPoints : [],
-      image: (req.body.image || "").trim()
+      image: String(req.body.image || "").trim()
     });
     res.status(201).json(vendor);
   } catch (error) {
@@ -696,11 +742,17 @@ app.put("/api/admin/content/stories/:id", requireAdmin, async (req, res) => {
       "image"
     ]);
     if (patch.guests !== undefined) patch.guests = Number(patch.guests) || 200;
+    let found = false;
     const content = await store.savePageContent((c) => {
-      c.stories = (c.stories || []).map((st) =>
-        String(st.id) === targetId ? { ...st, ...patch, id: st.id } : st
-      );
+      c.stories = (c.stories || []).map((st) => {
+        if (String(st.id) === targetId) {
+          found = true;
+          return { ...st, ...patch, id: st.id };
+        }
+        return st;
+      });
     });
+    if (!found) return res.status(404).json({ error: "Wedding story not found." });
     res.json(content.stories);
   } catch (error) {
     res.status(400).json({ error: error.message });
@@ -710,9 +762,18 @@ app.put("/api/admin/content/stories/:id", requireAdmin, async (req, res) => {
 app.delete("/api/admin/content/stories/:id", requireAdmin, async (req, res) => {
   try {
     const targetId = String(req.params.id);
+    let found = false;
     const content = await store.savePageContent((c) => {
-      c.stories = (c.stories || []).filter((st) => String(st.id) !== targetId);
+      const before = c.stories || [];
+      c.stories = before.filter((st) => {
+        if (String(st.id) === targetId) {
+          found = true;
+          return false;
+        }
+        return true;
+      });
     });
+    if (!found) return res.status(404).json({ error: "Wedding story not found." });
     res.json(content.stories);
   } catch (error) {
     res.status(400).json({ error: error.message });
@@ -755,11 +816,17 @@ app.put("/api/admin/content/muhurats/:id", requireAdmin, async (req, res) => {
       "tag",
       "highlight"
     ]);
+    let found = false;
     const content = await store.savePageContent((c) => {
-      c.muhurats = (c.muhurats || []).map((m) =>
-        String(m.id) === targetId ? { ...m, ...patch, id: m.id } : m
-      );
+      c.muhurats = (c.muhurats || []).map((m) => {
+        if (String(m.id) === targetId) {
+          found = true;
+          return { ...m, ...patch, id: m.id };
+        }
+        return m;
+      });
     });
+    if (!found) return res.status(404).json({ error: "Shubh Muhurat not found." });
     res.json(content.muhurats);
   } catch (error) {
     res.status(400).json({ error: error.message });
@@ -769,9 +836,17 @@ app.put("/api/admin/content/muhurats/:id", requireAdmin, async (req, res) => {
 app.delete("/api/admin/content/muhurats/:id", requireAdmin, async (req, res) => {
   try {
     const targetId = String(req.params.id);
+    let found = false;
     const content = await store.savePageContent((c) => {
-      c.muhurats = (c.muhurats || []).filter((m) => String(m.id) !== targetId);
+      c.muhurats = (c.muhurats || []).filter((m) => {
+        if (String(m.id) === targetId) {
+          found = true;
+          return false;
+        }
+        return true;
+      });
     });
+    if (!found) return res.status(404).json({ error: "Shubh Muhurat not found." });
     res.json(content.muhurats);
   } catch (error) {
     res.status(400).json({ error: error.message });
@@ -816,13 +891,23 @@ app.put("/api/admin/content/packages/:id", requireAdmin, async (req, res) => {
       "tag",
       "desc"
     ]);
-    if (patch.price !== undefined) patch.price = Number(patch.price) || 0;
-    if (patch.selections !== undefined) patch.selections = Number(patch.selections) || 1;
+    if (patch.price !== undefined) patch.price = Math.max(0, Number(patch.price) || 0);
+    if (patch.selections !== undefined) patch.selections = Math.max(1, Number(patch.selections) || 1);
+    let found = false;
     const content = await store.savePageContent((c) => {
-      c.popularPackages = (c.popularPackages || []).map((p) =>
-        String(p.id) === targetId ? { ...p, ...patch, id: p.id } : p
-      );
+      c.popularPackages = (c.popularPackages || []).map((p) => {
+        if (String(p.id) !== targetId) return p;
+        found = true;
+        const nextCat = patch.category || p.category;
+        const next = { ...p, ...patch, id: p.id };
+        if (patch.price !== undefined && patch.priceFormatted === undefined) {
+          const suffix = nextCat === "Catering" || String(p.priceFormatted || "").includes("/plate") ? "/plate" : "";
+          next.priceFormatted = `₹${patch.price.toLocaleString("en-IN")}${suffix}`;
+        }
+        return next;
+      });
     });
+    if (!found) return res.status(404).json({ error: "Package not found." });
     res.json(content.popularPackages);
   } catch (error) {
     res.status(400).json({ error: error.message });
@@ -832,13 +917,27 @@ app.put("/api/admin/content/packages/:id", requireAdmin, async (req, res) => {
 app.delete("/api/admin/content/packages/:id", requireAdmin, async (req, res) => {
   try {
     const targetId = String(req.params.id);
+    let found = false;
     const content = await store.savePageContent((c) => {
-      c.popularPackages = (c.popularPackages || []).filter((p) => String(p.id) !== targetId);
+      c.popularPackages = (c.popularPackages || []).filter((p) => {
+        if (String(p.id) === targetId) {
+          found = true;
+          return false;
+        }
+        return true;
+      });
     });
+    if (!found) return res.status(404).json({ error: "Package not found." });
     res.json(content.popularPackages);
   } catch (error) {
     res.status(400).json({ error: error.message });
   }
+});
+
+// Centralized JSON error handler (CORS rejections, malformed JSON, etc.)
+app.use((err, _req, res, _next) => {
+  const status = err?.status || err?.statusCode || (err?.type === "entity.parse.failed" ? 400 : 500);
+  res.status(status).json({ error: err?.message || "Internal server error." });
 });
 
 // Start Server locally (Vercel Serverless imports `app` directly without calling listen)

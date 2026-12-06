@@ -123,6 +123,7 @@ export default function Admin() {
   });
 
   const toastTimerRef = useRef(null);
+  const skipNextVerifyRef = useRef(false);
   const showToast = useCallback((msg, type = "success") => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast({ msg, type });
@@ -198,6 +199,11 @@ export default function Admin() {
       setAuthChecked(true);
       return;
     }
+    if (skipNextVerifyRef.current) {
+      skipNextVerifyRef.current = false;
+      setAuthChecked(true);
+      return;
+    }
     let cancelled = false;
     fetch(`${API_BASE}/api/admin/verify`, {
       headers: { Authorization: `Bearer ${token}` }
@@ -248,6 +254,7 @@ export default function Admin() {
         return;
       }
       sessionStorage.setItem("subhvivah_admin_token", data.token);
+      skipNextVerifyRef.current = true;
       setToken(data.token);
       setAdminEmail(data.admin?.email || loginEmail.trim());
       setLoginPassword("");
@@ -272,7 +279,8 @@ export default function Admin() {
       .filter(Boolean)
       .map((line) => {
         const [name = "Package", priceStr = "100000", desc = ""] = line.split("|").map((x) => x.trim());
-        return [name, Number(priceStr) || 0, desc];
+        const cleanedPrice = Number(String(priceStr).replace(/[₹,\s]/g, ""));
+        return [name, Number.isFinite(cleanedPrice) && cleanedPrice >= 0 ? cleanedPrice : 0, desc];
       });
 
   const handleSaveVendor = async (e) => {
@@ -352,7 +360,12 @@ export default function Admin() {
   const handleDeleteVendor = async (v) => {
     if (!window.confirm(`Delete vendor "${v.name}" from the website?`)) return;
     try {
-      await adminFetch(`/api/admin/vendors/${v.vendorId || v._id}`, { method: "DELETE" });
+      const targetId = v.vendorId || v._id;
+      await adminFetch(`/api/admin/vendors/${targetId}`, { method: "DELETE" });
+      if (String(editingVendorId) === String(targetId)) {
+        setEditingVendorId(null);
+        setVendorForm(EMPTY_VENDOR);
+      }
       showToast("Vendor deleted.");
       await loadAllAdminData();
       refreshSiteData();
@@ -428,6 +441,10 @@ export default function Admin() {
     if (!window.confirm("Delete this wedding story?")) return;
     try {
       await adminFetch(`/api/admin/content/stories/${id}`, { method: "DELETE" });
+      if (String(editingStoryId) === String(id)) {
+        setEditingStoryId(null);
+        setStoryForm(EMPTY_STORY);
+      }
       showToast("Story deleted.");
       await loadAllAdminData();
       refreshSiteData();
@@ -466,6 +483,10 @@ export default function Admin() {
     if (!window.confirm("Delete this Shubh Muhurat date?")) return;
     try {
       await adminFetch(`/api/admin/content/muhurats/${id}`, { method: "DELETE" });
+      if (String(editingMuhuratId) === String(id)) {
+        setEditingMuhuratId(null);
+        setMuhuratForm(EMPTY_MUHURAT);
+      }
       showToast("Muhurat deleted.");
       await loadAllAdminData();
       refreshSiteData();
@@ -529,6 +550,10 @@ export default function Admin() {
     if (!window.confirm("Delete this package?")) return;
     try {
       await adminFetch(`/api/admin/content/packages/${id}`, { method: "DELETE" });
+      if (String(editingPackageId) === String(id)) {
+        setEditingPackageId(null);
+        setPackageForm(EMPTY_PACKAGE);
+      }
       showToast("Package deleted.");
       await loadAllAdminData();
       refreshSiteData();
@@ -616,9 +641,9 @@ export default function Admin() {
           <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "22px" }}>
             <Arch tone="gold" className="mini" />
             <div>
-              <div style={{ fontFamily: "'Fraunces', serif", fontSize: "1.4rem", fontWeight: 700, color: "#2E0A2A" }}>
+              <h1 style={{ margin: 0, fontFamily: "'Fraunces', serif", fontSize: "1.4rem", fontWeight: 700, color: "#2E0A2A" }}>
                 SubhVivah
-              </div>
+              </h1>
               <div style={{ fontSize: "0.7rem", fontWeight: 700, letterSpacing: "1.6px", color: "#B87E14", textTransform: "uppercase" }}>
                 Restricted Admin Console
               </div>
@@ -631,6 +656,8 @@ export default function Admin() {
 
           {loginError && (
             <div
+              role="alert"
+              aria-live="assertive"
               style={{
                 background: "#FEF2F2",
                 border: "1px solid #FECACA",
@@ -1335,7 +1362,24 @@ export default function Admin() {
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                 <div>
                   <label style={labelStyle}>Date (YYYY-MM-DD)</label>
-                  <input type="date" required value={muhuratForm.date} onChange={(e) => setMuhuratForm({ ...muhuratForm, date: e.target.value })} style={inputStyle} />
+                  <input
+                    type="date"
+                    required
+                    value={muhuratForm.date}
+                    onChange={(e) => {
+                      const nextDate = e.target.value;
+                      let nextDay = muhuratForm.day;
+                      if (/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
+                        const [y, m, d] = nextDate.split("-").map(Number);
+                        const dt = new Date(y, m - 1, d);
+                        if (!Number.isNaN(dt.getTime())) {
+                          nextDay = dt.toLocaleDateString("en-US", { weekday: "long" });
+                        }
+                      }
+                      setMuhuratForm({ ...muhuratForm, date: nextDate, day: nextDay });
+                    }}
+                    style={inputStyle}
+                  />
                 </div>
                 <div>
                   <label style={labelStyle}>Day</label>
@@ -1572,7 +1616,24 @@ export default function Admin() {
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                   <div>
                     <label style={labelStyle}>Price Number</label>
-                    <input type="number" value={packageForm.price} onChange={(e) => setPackageForm({ ...packageForm, price: e.target.value })} style={inputStyle} />
+                    <input
+                      type="number"
+                      value={packageForm.price}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const num = Number(raw);
+                        const suffix = packageForm.category === "Catering" ? "/plate" : "";
+                        setPackageForm({
+                          ...packageForm,
+                          price: raw,
+                          priceFormatted:
+                            raw !== "" && Number.isFinite(num) && num >= 0
+                              ? `₹${num.toLocaleString("en-IN")}${suffix}`
+                              : packageForm.priceFormatted
+                        });
+                      }}
+                      style={inputStyle}
+                    />
                   </div>
                   <div>
                     <label style={labelStyle}>Display Price</label>
@@ -1599,7 +1660,7 @@ export default function Admin() {
               </form>
 
               <div style={cardStyle}>
-                <h3 style={{ margin: "0 0 14px", color: "#2E0A2A" }}>Popular Service Packages (AI Insights Page)</h3>
+                <h3 style={{ margin: "0 0 14px", color: "#2E0A2A" }}>Popular Service Packages (Insights Page)</h3>
                 <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                   {(content?.popularPackages || []).map((p) => (
                     <div key={p.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", padding: "12px 14px", borderRadius: "10px", border: "1px solid #EAE0D8", background: "#FCF9F7" }}>

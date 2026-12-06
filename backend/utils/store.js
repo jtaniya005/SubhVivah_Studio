@@ -15,18 +15,19 @@ const LOCAL_DB_PATH = process.env.VERCEL
   ? "/tmp/subhvivah-local-db.json"
   : path.join(__dirname, "..", "data", "local-db.json");
 
+let vendorsBootstrapped = false;
+
 function readLocalDB() {
-  try {
-    if (fs.existsSync(LOCAL_DB_PATH)) {
-      const parsed = JSON.parse(fs.readFileSync(LOCAL_DB_PATH, "utf8"));
-      return {
-        users: Array.isArray(parsed.users) ? parsed.users : [],
-        vendors: Array.isArray(parsed.vendors) ? parsed.vendors : structuredClone(DEFAULT_VENDORS),
-        plans: Array.isArray(parsed.plans) ? parsed.plans : [],
-        content: parsed.content || structuredClone(DEFAULT_PAGE_CONTENT)
-      };
-    }
-  } catch {}
+  if (fs.existsSync(LOCAL_DB_PATH)) {
+    const raw = fs.readFileSync(LOCAL_DB_PATH, "utf8");
+    const parsed = JSON.parse(raw);
+    return {
+      users: Array.isArray(parsed.users) ? parsed.users : [],
+      vendors: Array.isArray(parsed.vendors) ? parsed.vendors : structuredClone(DEFAULT_VENDORS),
+      plans: Array.isArray(parsed.plans) ? parsed.plans : [],
+      content: parsed.content || structuredClone(DEFAULT_PAGE_CONTENT)
+    };
+  }
   const initial = {
     users: [],
     vendors: structuredClone(DEFAULT_VENDORS),
@@ -39,29 +40,40 @@ function readLocalDB() {
 
 function writeLocalDB(db) {
   fs.mkdirSync(path.dirname(LOCAL_DB_PATH), { recursive: true });
-  fs.writeFileSync(LOCAL_DB_PATH, JSON.stringify(db, null, 2), "utf8");
+  const tmpPath = `${LOCAL_DB_PATH}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), "utf8");
+  fs.renameSync(tmpPath, LOCAL_DB_PATH);
 }
 
 const genLocalId = () => crypto.randomBytes(12).toString("hex");
 
 // -------------------- VENDORS --------------------
 export async function listVendors(filters = {}) {
+  const cat = typeof filters.cat === "string" && filters.cat.trim() ? filters.cat.trim() : "";
+  const city = typeof filters.city === "string" && filters.city.trim() ? filters.city.trim() : "";
+  const theme = typeof filters.theme === "string" && filters.theme.trim() ? filters.theme.trim() : "";
+
   if (isMongoConnected()) {
-    const count = await Vendor.countDocuments();
-    if (count === 0) await Vendor.insertMany(DEFAULT_VENDORS);
+    if (!vendorsBootstrapped) {
+      vendorsBootstrapped = true;
+      const count = await Vendor.countDocuments();
+      if (count === 0) {
+        await Vendor.insertMany(DEFAULT_VENDORS, { ordered: false }).catch(() => {});
+      }
+    }
     const query = {};
-    if (filters.cat) query.cat = filters.cat;
-    if (filters.city) query.city = filters.city;
-    if (filters.theme) query.themes = filters.theme;
+    if (cat) query.cat = cat;
+    if (city) query.city = city;
+    if (theme) query.themes = theme;
     return Vendor.find(query).sort({ vendorId: 1 }).lean();
   }
 
   const db = readLocalDB();
   return db.vendors
     .filter((v) => {
-      if (filters.cat && v.cat !== filters.cat) return false;
-      if (filters.city && v.city !== filters.city) return false;
-      if (filters.theme && !(v.themes || []).includes(filters.theme)) return false;
+      if (cat && v.cat !== cat) return false;
+      if (city && v.city !== city) return false;
+      if (theme && !(v.themes || []).includes(theme)) return false;
       return true;
     })
     .sort((a, b) => (a.vendorId || 0) - (b.vendorId || 0));
@@ -69,8 +81,13 @@ export async function listVendors(filters = {}) {
 
 export async function createVendor(payload) {
   if (isMongoConnected()) {
-    const count = await Vendor.countDocuments();
-    if (count === 0) await Vendor.insertMany(DEFAULT_VENDORS);
+    if (!vendorsBootstrapped) {
+      vendorsBootstrapped = true;
+      const count = await Vendor.countDocuments();
+      if (count === 0) {
+        await Vendor.insertMany(DEFAULT_VENDORS, { ordered: false }).catch(() => {});
+      }
+    }
     const last = await Vendor.findOne().sort({ vendorId: -1 }).lean();
     const nextVendorId = payload.vendorId ? Number(payload.vendorId) : (last?.vendorId || 0) + 1;
     const doc = await Vendor.create({ ...payload, vendorId: nextVendorId });

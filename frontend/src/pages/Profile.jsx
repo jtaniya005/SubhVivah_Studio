@@ -15,12 +15,13 @@ function Profile() {
   const [pk, setPk] = useState(0);
   const [note, setNote] = useState("");
   const [quoteErr, setQuoteErr] = useState("");
-  const [ok, setOk] = useState(false);
+  const [submittedPkg, setSubmittedPkg] = useState("");
   const lastTrackedIdRef = useRef(null);
 
   useEffect(() => {
     setPk(0);
-    setOk(false);
+    setNote("");
+    setSubmittedPkg("");
     setQuoteErr("");
   }, [id]);
 
@@ -54,8 +55,11 @@ function Profile() {
   const themeMatches = Boolean(s.theme && (v.themes || []).includes(s.theme));
   const vendorQuotes = (s.quotes || []).filter((q) => String(q.vid) === String(v.id));
 
-  const formatPkgPrice = (amt) =>
-    v.cat === "Catering" ? `₹${Number(amt).toLocaleString("en-IN")}/plate` : inr(amt);
+  const formatPkgPrice = (amt) => {
+    const num = Number(amt);
+    const safeNum = Number.isFinite(num) ? num : 0;
+    return v.cat === "Catering" ? `₹${safeNum.toLocaleString("en-IN")}/plate` : inr(safeNum);
+  };
 
   const submit = (e) => {
     e.preventDefault();
@@ -65,20 +69,22 @@ function Profile() {
       setQuoteErr("Please share your wedding dates, guest count, or event requirements.");
       return;
     }
+    const chosenPkgName = activePkg[0] || "Custom Package";
     set((o) => ({
       quotes: [
         ...(o.quotes || []),
         {
           id: newId(),
           vid: v.id,
-          pkg: activePkg[0] || "Custom Package",
+          vendorName: v.name,
+          pkg: chosenPkgName,
           note: cleanNote,
           date: new Date().toISOString()
         }
       ]
     }));
     setNote("");
-    setOk(true);
+    setSubmittedPkg(chosenPkgName);
   };
 
   return (
@@ -251,11 +257,11 @@ function Profile() {
               <Icon name="send" size={15} />
               <span>Submit Quote Request</span>
             </button>
-            {ok && (
+            {submittedPkg && (
               <p className="ok" role="status" style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                 <Icon name="checkCircle" size={16} color="var(--emerald)" />
                 <span>
-                  Quote request submitted for <b>{activePkg[0]}</b>.{" "}
+                  Quote request submitted for <b>{submittedPkg}</b>.{" "}
                   <Link to="/planner" style={{ fontWeight: 700, textDecoration: "underline", color: "var(--teal)" }}>
                     Track in Wedding Planner
                   </Link>

@@ -8,6 +8,7 @@ import { THEMES, VENDORS, SHUBH_MUHURATS } from "../data/mockData";
 import { inr, days, formatDate } from "../utils/helpers";
 
 const BUDGET_TIERS = [1000000, 1500000, 2500000, 4500000];
+const STANDARD_CITIES = ["Jaipur", "Udaipur", "Delhi", "Goa", "Mumbai", "Jodhpur"];
 
 const nearestTier = (b) =>
   BUDGET_TIERS.reduce(
@@ -57,11 +58,11 @@ function Dashboard({ onOpenVip }) {
     [savedIds, allVendors]
   );
 
-  // Cities available in partner directory so benchmarks always align with real listings
+  // Support all directory cities, standard Indian wedding destinations, and the user's chosen city
   const availableCities = useMemo(() => {
-    const unique = Array.from(new Set(allVendors.map((v) => v.city).filter(Boolean)));
-    return unique.length > 0 ? unique : ["Jaipur", "Udaipur", "Delhi"];
-  }, [allVendors]);
+    const vendorCities = allVendors.map((v) => v.city).filter(Boolean);
+    return Array.from(new Set([...vendorCities, ...STANDARD_CITIES, s.city].filter(Boolean)));
+  }, [allVendors, s.city]);
 
   // Budget & Cost Estimator states
   const [matchCity, setMatchCity] = useState(() =>

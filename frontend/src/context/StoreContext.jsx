@@ -51,7 +51,7 @@ export function StoreProvider({ children }) {
       const raw = localStorage.getItem("subhvivah") || localStorage.getItem("subh_vivah");
       if (!raw) return { ...INIT, currentUser: { isLoggedIn: false } };
       const parsed = JSON.parse(raw);
-      if (!parsed.couple || parsed.couple.includes("Aarohi") || parsed.couple.includes("Kabir")) {
+      if (!parsed.couple) {
         parsed.couple = "Royal Wedding Celebration";
       }
       // Never allow a cached localStorage state to appear logged in without an active auth token
@@ -69,8 +69,9 @@ export function StoreProvider({ children }) {
   const [siteContent, setSiteContent] = useState(DEFAULT_SITE_CONTENT);
   const [backendConnected, setBackendConnected] = useState(false);
 
-  // Prevent syncing back immediately after hydrating from server
+  // Prevent syncing back immediately after hydrating from server or re-hydrating right after login
   const skipNextPlanSyncRef = useRef(true);
+  const skipNextHydrateRef = useRef(false);
 
   // Persist local cache
   useEffect(() => {
@@ -126,6 +127,10 @@ export function StoreProvider({ children }) {
   // Verify stored user token & hydrate per-user WeddingPlan from MongoDB on load
   useEffect(() => {
     if (!authToken) return;
+    if (skipNextHydrateRef.current) {
+      skipNextHydrateRef.current = false;
+      return;
+    }
     let cancelled = false;
 
     const hydrateUserSession = async () => {
@@ -253,6 +258,7 @@ export function StoreProvider({ children }) {
       }
     } catch {}
     skipNextPlanSyncRef.current = true;
+    skipNextHydrateRef.current = true;
     setAuthToken(token);
     setS({
       ...INIT,

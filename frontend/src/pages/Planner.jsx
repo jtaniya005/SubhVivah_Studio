@@ -6,10 +6,24 @@ import Icon from "../components/Icons";
 import Progress from "../components/Progress";
 import Donut from "../components/Donut";
 import { VENDORS, CAT_PLAN, TRADITIONS } from "../data/mockData";
-import { inr, newId, formatDate } from "../utils/helpers";
+import { inr, newId, formatDate, parseLocalDate } from "../utils/helpers";
 
 const TABLES = [1, 2, 3, 4];
 const RSVP_CYCLE = { Pending: "Yes", Yes: "No", No: "Pending" };
+
+const ceremonyMatchKey = (name) => {
+  const clean = String(name || "").trim().toLowerCase();
+  if (clean.includes("saat phere")) return "saat-phere";
+  if (clean.includes("mehendi") && clean.includes("sangeet")) return "mehendi-sangeet";
+  return clean;
+};
+
+const toLocalIsoDate = (dt) => {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const d = String(dt.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+};
 
 function Planner() {
   const { s, set, vendors } = useStore();
@@ -34,9 +48,14 @@ function Planner() {
 
   const [ex, setEx] = useState({ item: "", cat: "Venue", amt: "" });
   const [expenseErr, setExpenseErr] = useState("");
+  const [budgetDraft, setBudgetDraft] = useState(() => String(s.budget ?? 0));
 
   const [packFeedback, setPackFeedback] = useState("");
   const feedbackTimerRef = useRef(null);
+
+  useEffect(() => {
+    setBudgetDraft(String(s.budget ?? 0));
+  }, [s.budget]);
 
   useEffect(() => {
     return () => {
@@ -56,16 +75,17 @@ function Planner() {
   const budgetDiff = totalBudget - spent;
   const isOverBudget = totalBudget > 0 && spent > totalBudget;
 
-  const byCat = useMemo(
-    () =>
-      Object.keys(CAT_PLAN)
-        .map((k) => ({
-          k,
-          v: expenses.filter((e) => e.cat === k).reduce((a, e) => a + (Number(e.amt) || 0), 0)
-        }))
-        .filter((d) => d.v > 0),
-    [expenses]
-  );
+  const byCat = useMemo(() => {
+    const knownKeys = new Set(Object.keys(CAT_PLAN));
+    return Object.keys(CAT_PLAN)
+      .map((k) => ({
+        k,
+        v: expenses
+          .filter((e) => (knownKeys.has(e.cat) ? e.cat === k : k === "Other"))
+          .reduce((a, e) => a + (Number(e.amt) || 0), 0)
+      }))
+      .filter((d) => d.v > 0);
+  }, [expenses]);
 
   const sortedEvents = useMemo(
     () => [...events].sort((a, b) => (a.date || "9999-12-31").localeCompare(b.date || "9999-12-31")),
@@ -94,11 +114,10 @@ function Planner() {
     const pack = TRADITIONS[traditionName];
     if (!pack) return;
 
-    const parsedDate = new Date(s.date || "2027-02-14");
-    const baseWeddingDate = Number.isNaN(parsedDate.getTime()) ? new Date("2027-02-14") : parsedDate;
+    const baseWeddingDate = parseLocalDate(s.date || "2027-02-14") || new Date(2027, 1, 14);
 
-    const existingNames = new Set(events.map((evItem) => (evItem.name || "").trim().toLowerCase()));
-    const freshCeremonies = pack.filter((ceremony) => !existingNames.has(ceremony.name.trim().toLowerCase()));
+    const existingKeys = new Set(events.map((evItem) => ceremonyMatchKey(evItem.name)));
+    const freshCeremonies = pack.filter((ceremony) => !existingKeys.has(ceremonyMatchKey(ceremony.name)));
 
     if (freshCeremonies.length === 0) {
       set({ tradition: traditionName });
@@ -107,9 +126,12 @@ function Planner() {
     }
 
     const newEvents = freshCeremonies.map((ceremony) => {
-      const ceremonyDate = new Date(baseWeddingDate);
-      ceremonyDate.setDate(ceremonyDate.getDate() - (ceremony.daysBefore || 0));
-      const dateStr = ceremonyDate.toISOString().split("T")[0];
+      const ceremonyDate = new Date(
+        baseWeddingDate.getFullYear(),
+        baseWeddingDate.getMonth(),
+        baseWeddingDate.getDate() - (ceremony.daysBefore || 0)
+      );
+      const dateStr = toLocalIsoDate(ceremonyDate);
 
       return {
         id: newId(),
@@ -129,7 +151,7 @@ function Planner() {
       events: [...(o.events || []), ...newEvents]
     }));
 
-    showPackMessage(`Added ${newEvents.length} ceremonies for ${traditionName}.`);
+    showPackMessage(`Added ${newEvents.length} ${newEvents.length === 1 ? "ceremony" : "ceremonies"} for ${traditionName}.`);
   };
 
   return (
@@ -409,18 +431,21 @@ function Planner() {
       {tab === "guests" && (
         <>
           <div className="grid g3">
-            {["Yes", "Pending", "No"].map((r) => (
-              <Card key={r} title={r === "Yes" ? "Confirmed" : r === "Pending" ? "Awaiting Reply" : "Declined"}>
-                <div className="num">
-                  {guests.filter((x) => x.rsvp === r).length} <small>guests</small>
-                </div>
-                <small className="muted">
-                  {r === "Yes" && "Confirmed attendance"}
-                  {r === "Pending" && "Follow-up recommended"}
-                  {r === "No" && "Sent warm wishes"}
-                </small>
-              </Card>
-            ))}
+            {["Yes", "Pending", "No"].map((r) => {
+              const count = guests.filter((x) => x.rsvp === r).length;
+              return (
+                <Card key={r} title={r === "Yes" ? "Confirmed" : r === "Pending" ? "Awaiting Reply" : "Declined"}>
+                  <div className="num">
+                    {count} <small>{count === 1 ? "guest" : "guests"}</small>
+                  </div>
+                  <small className="muted">
+                    {r === "Yes" && "Confirmed attendance"}
+                    {r === "Pending" && "Follow-up recommended"}
+                    {r === "No" && "Sent warm wishes"}
+                  </small>
+                </Card>
+              );
+            })}
           </div>
 
           <form
@@ -619,8 +644,22 @@ function Planner() {
                   type="number"
                   min="0"
                   step="50000"
-                  value={s.budget}
-                  onChange={(e) => set({ budget: Math.max(0, Number(e.target.value) || 0) })}
+                  value={budgetDraft}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setBudgetDraft(val);
+                    if (val !== "") {
+                      const num = Number(val);
+                      if (Number.isFinite(num) && num >= 0) {
+                        set({ budget: num });
+                      }
+                    }
+                  }}
+                  onBlur={() => {
+                    if (budgetDraft === "" || !Number.isFinite(Number(budgetDraft)) || Number(budgetDraft) < 0) {
+                      setBudgetDraft(String(s.budget ?? 0));
+                    }
+                  }}
                   style={{ width: "100%", maxWidth: "260px" }}
                 />
               </div>
@@ -761,7 +800,7 @@ function Planner() {
                         {matchedVendor.name}
                       </Link>
                     ) : (
-                      <b>Vendor Partner</b>
+                      <b>{q.vendorName || "Vendor Partner"}</b>
                     )}
                     <span className="muted" style={{ display: "block", fontSize: "0.84rem" }}>
                       Package: {q.pkg}

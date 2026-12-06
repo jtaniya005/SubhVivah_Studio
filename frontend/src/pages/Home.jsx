@@ -60,7 +60,7 @@ function Home({ onOpenVip }) {
         style={
           hero.image
             ? {
-                backgroundImage: `linear-gradient(135deg, rgba(26, 4, 25, 0.88), rgba(76, 21, 68, 0.74)), url(${hero.image})`,
+                backgroundImage: `linear-gradient(135deg, rgba(26, 4, 25, 0.88), rgba(76, 21, 68, 0.74)), url("${hero.image}")`,
                 backgroundSize: "cover",
                 backgroundPosition: "center"
               }

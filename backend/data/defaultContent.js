@@ -317,48 +317,52 @@ export const DEFAULT_PAGE_CONTENT = {
   ]
 };
 
-export const createStarterPlan = (userId, details = {}) => ({
-  userId,
-  couple: details.coupleName || "Royal Wedding Celebration",
-  date: details.date || "2027-02-14",
-  budget: Number(details.budget) || 1500000,
-  theme: details.theme || "Floral Pastel",
-  tradition: "North Indian / Punjabi",
-  city: details.city || "Jaipur",
-  saved: [5, 1],
-  views: { Decor: 3, Venue: 2 },
-  quotes: [],
-  conciergeRequested: false,
-  conciergeDetails: null,
-  events: [
-    {
-      id: 1,
-      name: "Mehendi & Sangeet",
-      date: "2027-02-12",
-      tasks: [
-        { id: 1, t: "Book mehendi artists", who: "Bride", done: true },
-        { id: 2, t: "Finalise chaat & dessert menu", who: "Family", done: false },
-        { id: 5, t: "DJ & Dhol playlist rehearsal", who: "Groom", done: false }
-      ]
-    },
-    {
-      id: 2,
-      name: "Wedding Ceremony (Saat Phere)",
-      date: details.date || "2027-02-14",
-      tasks: [
-        { id: 3, t: "Confirm Vedic Pandit ji for Amrit Siddhi Muhurat", who: "Groom's Side", done: true },
-        { id: 4, t: "Mandap 3D sketch approval with Petal & Thread", who: "Bride's Side", done: false },
-        { id: 6, t: "Arrange Jaimala garlands & rose petal baskets", who: "Sister", done: false }
-      ]
-    }
-  ],
-  guests: [
-    { id: 1, name: "Nani Ji", side: "Bride", rsvp: "Yes", table: 1 },
-    { id: 2, name: "Rohan Mehta", side: "Groom", rsvp: "Yes", table: 2 },
-    { id: 3, name: "Simran Kaur", side: "Bride", rsvp: "Pending", table: 1 }
-  ],
-  expenses: [
-    { id: 1, item: "Venue advance (Rang Mahal)", cat: "Venue", amt: 150000, paid: true },
-    { id: 2, item: "Floral mandap booking (Petal & Thread)", cat: "Decor", amt: 60000, paid: true }
-  ]
-});
+export const createStarterPlan = (userId, details = {}) => {
+  const rawBudget = details.budget !== undefined && details.budget !== "" ? Number(details.budget) : 1500000;
+  const safeBudget = Number.isFinite(rawBudget) && rawBudget >= 0 ? rawBudget : 1500000;
+  return {
+    userId,
+    couple: details.coupleName || "Royal Wedding Celebration",
+    date: details.date || "2027-02-14",
+    budget: safeBudget,
+    theme: details.theme || "Floral Pastel",
+    tradition: "North Indian / Punjabi",
+    city: details.city || "Jaipur",
+    saved: [5, 1],
+    views: { Decor: 3, Venue: 2 },
+    quotes: [],
+    conciergeRequested: false,
+    conciergeDetails: null,
+    events: [
+      {
+        id: 1,
+        name: "Mehendi & Sangeet",
+        date: "2027-02-12",
+        tasks: [
+          { id: 1, t: "Book mehendi artists", who: "Bride", done: true },
+          { id: 2, t: "Finalise chaat & dessert menu", who: "Family", done: false },
+          { id: 5, t: "DJ & Dhol playlist rehearsal", who: "Groom", done: false }
+        ]
+      },
+      {
+        id: 2,
+        name: "Wedding Ceremony (Saat Phere)",
+        date: details.date || "2027-02-14",
+        tasks: [
+          { id: 3, t: "Confirm Vedic Pandit ji for Amrit Siddhi Muhurat", who: "Groom's Side", done: true },
+          { id: 4, t: "Mandap 3D sketch approval with Petal & Thread", who: "Bride's Side", done: false },
+          { id: 6, t: "Arrange Jaimala garlands & rose petal baskets", who: "Sister", done: false }
+        ]
+      }
+    ],
+    guests: [
+      { id: 1, name: "Nani Ji", side: "Bride", rsvp: "Yes", table: 1 },
+      { id: 2, name: "Rohan Mehta", side: "Groom", rsvp: "Yes", table: 2 },
+      { id: 3, name: "Simran Kaur", side: "Bride", rsvp: "Pending", table: 1 }
+    ],
+    expenses: [
+      { id: 1, item: "Venue advance (Rang Mahal)", cat: "Venue", amt: 150000, paid: true },
+      { id: 2, item: "Floral mandap booking (Petal & Thread)", cat: "Decor", amt: 60000, paid: true }
+    ]
+  };
+};

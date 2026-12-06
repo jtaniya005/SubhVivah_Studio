@@ -97,6 +97,16 @@ function Explorer() {
   const hasActiveFilters =
     Boolean(q.trim()) || cat !== "All" || city !== "All" || verifiedOnly || shortlistOnly || themeOnly || budgetCap > 0;
 
+  const updateUrlParam = (key, value) => {
+    const next = new URLSearchParams(searchParams);
+    if (!value || value === "All" || value === "0") {
+      next.delete(key);
+    } else {
+      next.set(key, String(value));
+    }
+    setSearchParams(next, { replace: true });
+  };
+
   const resetAllFilters = () => {
     setQ("");
     setCat("All");
@@ -105,7 +115,7 @@ function Explorer() {
     setShortlistOnly(false);
     setThemeOnly(false);
     setBudgetCap(0);
-    setSearchParams({});
+    setSearchParams({}, { replace: true });
   };
 
   const toggle = (id) =>
@@ -128,7 +138,11 @@ function Explorer() {
           <button
             type="button"
             className={`btn ghost explorer-pill-btn ${shortlistOnly ? "on" : ""}`}
-            onClick={() => setShortlistOnly((prev) => !prev)}
+            onClick={() => {
+              const nextVal = !shortlistOnly;
+              setShortlistOnly(nextVal);
+              updateUrlParam("shortlist", nextVal ? "1" : "");
+            }}
             aria-pressed={shortlistOnly}
           >
             <Icon name="heart" size={14} color={shortlistOnly ? "var(--rose)" : "currentColor"} />
@@ -171,7 +185,14 @@ function Explorer() {
             onChange={(e) => setQ(e.target.value)}
           />
         </div>
-        <select aria-label="Filter by category" value={cat} onChange={(e) => setCat(e.target.value)}>
+        <select
+          aria-label="Filter by category"
+          value={cat}
+          onChange={(e) => {
+            setCat(e.target.value);
+            updateUrlParam("cat", e.target.value);
+          }}
+        >
           <option value="All">All Categories</option>
           {CATS.map((c) => (
             <option key={c} value={c}>
@@ -179,7 +200,14 @@ function Explorer() {
             </option>
           ))}
         </select>
-        <select aria-label="Filter by city" value={city} onChange={(e) => setCity(e.target.value)}>
+        <select
+          aria-label="Filter by city"
+          value={city}
+          onChange={(e) => {
+            setCity(e.target.value);
+            updateUrlParam("city", e.target.value);
+          }}
+        >
           {availableCities.map((c) => (
             <option key={c} value={c}>
               {c === "All" ? "All Destinations" : c}
@@ -211,7 +239,13 @@ function Explorer() {
             <button
               type="button"
               className="explorer-chip-clear"
-              onClick={() => setBudgetCap(0)}
+              onClick={() => {
+                setBudgetCap(0);
+                const next = new URLSearchParams(searchParams);
+                next.delete("budget");
+                next.delete("guests");
+                setSearchParams(next, { replace: true });
+              }}
               title="Clear budget filter"
             >
               <span>

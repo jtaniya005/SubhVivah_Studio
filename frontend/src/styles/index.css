@@ -519,8 +519,10 @@ small { font-size: 0.82rem; }
 .couple-bar-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  flex-shrink: 1;
+  max-width: 100%;
 }
 .countdown-pill {
   display: inline-flex;
@@ -3497,14 +3499,48 @@ td:first-child {
   }
   .header-actions {
     flex-wrap: wrap;
-    justify-content: flex-end;
+    flex-shrink: 1;
+    width: 100%;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  .header-user-group {
+    flex-wrap: wrap;
+    max-width: 100%;
   }
   .site-nav {
     order: 3;
     width: 100%;
+    max-width: 100%;
     justify-content: flex-start;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
     padding: 4px;
+    box-sizing: border-box;
+  }
+  .couple-wedding-bar {
+    padding: 12px 14px;
+  }
+  .check {
+    flex-wrap: wrap;
+    margin: 0;
+    padding: 10px 6px;
+    gap: 6px 10px;
+  }
+  .check label {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .check > span,
+  .check label > span {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+  .check small {
+    margin-left: 26px;
+    white-space: nowrap;
+    max-width: calc(100% - 26px);
+    overflow-wrap: break-word;
   }
   .hero-search-card { grid-template-columns: 1fr; }
   .trust-strip { grid-template-columns: 1fr; }
@@ -3514,7 +3550,7 @@ td:first-child {
   .footer-cols { grid-template-columns: 1fr; }
   .g3, .g4, .g2, .timeline, .pkgs { grid-template-columns: 1fr; }
   .insights-context-sep { border-left: none; padding-left: 0; }
-.barrow { grid-template-columns: 100px 1fr auto; }
+  .barrow { grid-template-columns: 100px 1fr auto; }
 }
 
 /* Admin CMS responsive 2-column grids */
