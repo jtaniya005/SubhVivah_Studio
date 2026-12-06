@@ -3,7 +3,7 @@ import { useNavigate, Link } from "react-router-dom";
 import { useStore, API_BASE } from "../context/StoreContext";
 import Arch from "../components/Arch";
 import Icon from "../components/Icons";
-import { THEMES } from "../data/mockData";
+import { INIT, THEMES } from "../data/mockData";
 
 const LEGAL_COPY = {
   terms: {
@@ -238,7 +238,69 @@ export default function Login() {
       loginWithSession(data.token, data.user, data.plan, rememberMe);
       navigate("/");
     } catch {
-      setErrorMsg("Unable to reach SubhVivah right now. Please check your connection and try again.");
+      // Seamless frontend-only fallback using localStorage when backend API is offline
+      try {
+        const accounts = JSON.parse(localStorage.getItem("subhvivah_local_accounts") || "[]");
+        const plans = JSON.parse(localStorage.getItem("subhvivah_local_plans") || "{}");
+
+        if (mode === "register") {
+          if (accounts.some((a) => a.email === trimmedEmail)) {
+            setErrorMsg("An account already exists with this email. Please Sign In.");
+            return;
+          }
+          const parsedBudget = budget === "" ? 1500000 : Number(budget);
+          const safeBudget = Number.isFinite(parsedBudget) && parsedBudget >= 0 ? parsedBudget : 1500000;
+          const localUser = {
+            id: `local_${Date.now()}`,
+            name: trimmedName,
+            email: trimmedEmail,
+            password,
+            role,
+            weddingDetails: {
+              coupleName: trimmedName,
+              date: weddingDate,
+              city,
+              budget: safeBudget,
+              theme
+            }
+          };
+          const localPlan = {
+            ...INIT,
+            couple: trimmedName,
+            date: weddingDate || "2027-02-14",
+            city: city || "Jaipur",
+            budget: safeBudget,
+            theme: theme || "Floral Pastel"
+          };
+          accounts.push(localUser);
+          plans[trimmedEmail] = localPlan;
+          localStorage.setItem("subhvivah_local_accounts", JSON.stringify(accounts));
+          localStorage.setItem("subhvivah_local_plans", JSON.stringify(plans));
+          loginWithSession(`local:${localUser.id}`, localUser, localPlan, rememberMe);
+          navigate("/");
+          return;
+        }
+
+        const matched = accounts.find((a) => a.email === trimmedEmail && a.password === password);
+        if (!matched) {
+          setErrorMsg(
+            "Backend server is offline. No local studio account matched these credentials — switch to Create Account to use offline mode."
+          );
+          return;
+        }
+        const savedPlan = plans[trimmedEmail] || {
+          ...INIT,
+          couple: matched.weddingDetails?.coupleName || matched.name,
+          date: matched.weddingDetails?.date || INIT.date,
+          city: matched.weddingDetails?.city || INIT.city,
+          budget: matched.weddingDetails?.budget ?? INIT.budget,
+          theme: matched.weddingDetails?.theme || INIT.theme
+        };
+        loginWithSession(`local:${matched.id}`, matched, savedPlan, rememberMe);
+        navigate("/");
+      } catch {
+        setErrorMsg("Unable to reach SubhVivah right now. Please check your connection and try again.");
+      }
     } finally {
       setLoading(false);
     }

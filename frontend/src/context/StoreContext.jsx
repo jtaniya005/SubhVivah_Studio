@@ -126,7 +126,7 @@ export function StoreProvider({ children }) {
 
   // Verify stored user token & hydrate per-user WeddingPlan from MongoDB on load
   useEffect(() => {
-    if (!authToken) return;
+    if (!authToken || authToken.startsWith("local:")) return;
     if (skipNextHydrateRef.current) {
       skipNextHydrateRef.current = false;
       return;
@@ -178,7 +178,7 @@ export function StoreProvider({ children }) {
     };
   }, [authToken]);
 
-  // Debounced sync of user's wedding plan changes back to MongoDB
+  // Debounced sync of user's wedding plan changes back to MongoDB (or per-user localStorage when offline)
   useEffect(() => {
     if (!authToken || !s.currentUser?.isLoggedIn) return;
     if (skipNextPlanSyncRef.current) {
@@ -186,24 +186,37 @@ export function StoreProvider({ children }) {
       return;
     }
 
+    const payload = {
+      couple: s.couple,
+      date: s.date,
+      budget: s.budget,
+      theme: s.theme,
+      tradition: s.tradition,
+      city: s.city,
+      saved: s.saved,
+      views: s.views,
+      quotes: s.quotes,
+      conciergeRequested: s.conciergeRequested,
+      conciergeDetails: s.conciergeDetails || null,
+      events: s.events,
+      guests: s.guests,
+      expenses: s.expenses
+    };
+
+    if (authToken.startsWith("local:")) {
+      try {
+        const emailKey = (s.currentUser?.email || "").toLowerCase();
+        if (emailKey) {
+          const allPlans = JSON.parse(localStorage.getItem("subhvivah_local_plans") || "{}");
+          allPlans[emailKey] = payload;
+          localStorage.setItem("subhvivah_local_plans", JSON.stringify(allPlans));
+        }
+      } catch {}
+      return;
+    }
+
     const timer = setTimeout(async () => {
       try {
-        const payload = {
-          couple: s.couple,
-          date: s.date,
-          budget: s.budget,
-          theme: s.theme,
-          tradition: s.tradition,
-          city: s.city,
-          saved: s.saved,
-          views: s.views,
-          quotes: s.quotes,
-          conciergeRequested: s.conciergeRequested,
-          conciergeDetails: s.conciergeDetails || null,
-          events: s.events,
-          guests: s.guests,
-          expenses: s.expenses
-        };
         const res = await fetch(`${API_BASE}/api/plan`, {
           method: "PUT",
           headers: {

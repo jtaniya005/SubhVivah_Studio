@@ -3,9 +3,10 @@ import { Link } from "react-router-dom";
 import { useStore } from "../context/StoreContext";
 import Card from "../components/Card";
 import Icon from "../components/Icons";
+import Progress from "../components/Progress";
 import VendorCard from "../components/VendorCard";
 import { VENDORS, CAT_PLAN, POPULAR_PACKAGES, THEMES, CATS } from "../data/mockData";
-import { inr, COL } from "../utils/helpers";
+import { inr, COL, formatDate, days } from "../utils/helpers";
 
 const STANDARD_CITIES = ["Jaipur", "Udaipur", "Delhi", "Goa", "Mumbai", "Jodhpur"];
 
@@ -24,6 +25,7 @@ function Insights() {
 
   const expenses = Array.isArray(s.expenses) ? s.expenses : [];
   const savedList = Array.isArray(s.saved) ? s.saved : [];
+  const events = Array.isArray(s.events) ? s.events : [];
   const totalBudget = Number(s.budget) || 0;
   const totalSpent = expenses.reduce((a, e) => a + (Number(e.amt) || 0), 0);
   const budgetDiff = totalBudget - totalSpent;
@@ -151,6 +153,117 @@ function Insights() {
 
   const budgetAlerts = budgetCategories.filter((c) => c.isNearLimit || c.isOverLimit);
 
+  // 3B. PENDING MILESTONES & AI PLANNING SUGGESTIONS (Budget + Vendor Comparisons + Milestones)
+  const { pendingMilestones, totalTasksCount, completedTasksCount, planningSuggestions } = useMemo(() => {
+    const sortedEvs = [...events].sort((a, b) =>
+      (a.date || "9999-12-31").localeCompare(b.date || "9999-12-31")
+    );
+    const allTasks = sortedEvs.flatMap((ev) =>
+      (ev.tasks || []).map((t) => ({
+        ...t,
+        eventId: ev.id,
+        eventName: ev.name,
+        eventDate: ev.date
+      }))
+    );
+    const pending = allTasks.filter((t) => !t.done);
+    const completed = allTasks.length - pending.length;
+
+    const suggestions = [];
+
+    // Signal 1: Budget Categories
+    if (budgetAlerts.length > 0) {
+      const topAlert = budgetAlerts[0];
+      suggestions.push({
+        id: "budget-alert",
+        type: topAlert.isOverLimit ? "over" : "near",
+        tag: "Budget Allocation",
+        title: topAlert.isOverLimit
+          ? `Rebalance ${topAlert.category} spend (${topAlert.usagePercent}% of target)`
+          : `${topAlert.category} is nearing its benchmark (${topAlert.usagePercent}%)`,
+        detail: topAlert.isOverLimit
+          ? `You are over the recommended ${topAlert.category} share by ${inr(Math.abs(topAlert.remaining))}. Review advances or adjust your overall target in Planner.`
+          : `Only ${inr(topAlert.remaining)} buffer remains in ${topAlert.category}. Lock final vendor quotes before adding extras.`,
+        to: "/planner",
+        cta: "Review Budget"
+      });
+    } else if (totalBudget > 0) {
+      suggestions.push({
+        id: "budget-healthy",
+        type: "ok",
+        tag: "Budget Health",
+        title: `All category spends are within benchmark (${spentPercent}% committed)`,
+        detail: `You have ${inr(Math.max(0, budgetDiff))} remaining across Venue, Catering, Decor, and Photography allocations.`,
+        to: "/planner",
+        cta: "Open Accounts"
+      });
+    }
+
+    // Signal 2: Vendor Comparisons & Category Coverage
+    const shortlistedVendors = savedList
+      .map((id) => allVendors.find((v) => String(v.id) === String(id)))
+      .filter(Boolean);
+    const coveredCats = new Set(shortlistedVendors.map((v) => v.cat));
+    const missingCats = CATS.filter((c) => !coveredCats.has(c));
+
+    if (missingCats.length > 0) {
+      suggestions.push({
+        id: "vendor-coverage",
+        type: "near",
+        tag: "Vendor Comparison",
+        title: `Shortlist & compare ${missingCats.slice(0, 2).join(" & ")} partners`,
+        detail: `You have ${shortlistedVendors.length} shortlisted ${shortlistedVendors.length === 1 ? "partner" : "partners"}, but no saved options yet for ${missingCats.join(", ")}. Compare 2–3 quotes side by side to lock rates early.`,
+        to: `/vendors?cat=${missingCats[0]}`,
+        cta: `Compare ${missingCats[0]}`
+      });
+    } else {
+      suggestions.push({
+        id: "vendor-compare-ready",
+        type: "ok",
+        tag: "Vendor Comparison",
+        title: `All 4 core categories shortlisted (${shortlistedVendors.length} partners)`,
+        detail: `Compare your shortlisted partners side by side on verified audit points, ratings, and package inclusions before signing contracts.`,
+        to: "/vendors?shortlist=1",
+        cta: "Compare Shortlist"
+      });
+    }
+
+    // Signal 3: Pending Milestones
+    if (pending.length > 0) {
+      const nextTask = pending[0];
+      const daysLeft = days(s.date);
+      suggestions.push({
+        id: "milestones-pending",
+        type: pending.length >= 4 ? "near" : "ok",
+        tag: "Pending Milestones",
+        title: `${pending.length} pending ${pending.length === 1 ? "ritual task" : "ritual tasks"} remaining (${daysLeft} days to wedding)`,
+        detail: `Next priority: "${nextTask.t}" for ${nextTask.eventName} (assigned to ${nextTask.who || "Family"}${nextTask.eventDate ? `, ${formatDate(nextTask.eventDate)}` : ""}).`,
+        to: "/planner",
+        cta: "Manage Timeline"
+      });
+    } else {
+      suggestions.push({
+        id: "milestones-complete",
+        type: "ok",
+        tag: "Milestones Complete",
+        title: allTasks.length > 0 ? "All ceremony milestones completed!" : "Start your cultural ceremony timeline",
+        detail:
+          allTasks.length > 0
+            ? `Every planned task (${completed}/${allTasks.length}) is checked off. Review guest seating and final vendor confirmations.`
+            : "Load a cultural ritual pack (North Indian, Marwari, or South Indian) in Planner to track responsibilities.",
+        to: "/planner",
+        cta: "Open Planner"
+      });
+    }
+
+    return {
+      pendingMilestones: pending,
+      totalTasksCount: allTasks.length,
+      completedTasksCount: completed,
+      planningSuggestions: suggestions
+    };
+  }, [events, budgetAlerts, totalBudget, spentPercent, budgetDiff, savedList, allVendors, s.date]);
+
   // 4. CURATED SERVICE PACKAGES
   const displayedPackages = livePackages.filter(
     (p) => selectedCatFilter === "All" || p.category === selectedCatFilter
@@ -225,10 +338,10 @@ function Insights() {
     <div className="insights-page">
       {/* Header */}
       <div className="insights-header">
-        <span className="section-eyebrow">PERSONALIZED WEDDING INSIGHTS</span>
-        <h1 style={{ margin: "2px 0 6px" }}>Wedding Styling &amp; Budget Insights</h1>
+        <span className="section-eyebrow">AI BEHAVIOR &amp; DATA INSIGHTS</span>
+        <h1 style={{ margin: "2px 0 6px" }}>AI Styling &amp; Vendor Insights</h1>
         <p className="muted" style={{ fontSize: "0.94rem", margin: 0, maxWidth: "760px", lineHeight: 1.55 }}>
-          Tailored partner recommendations, category budget benchmarks, and aesthetic alignment curated around your celebration profile.
+          Rule-based AI planning suggestions across your wedding themes, budget categories, vendor comparisons, and pending ceremony milestones.
         </p>
       </div>
 
@@ -285,6 +398,108 @@ function Insights() {
             </select>
           </div>
         </div>
+      </div>
+
+      {/* AI Planning Suggestions & Pending Milestones */}
+      <div className="grid g2 mb">
+        <Card
+          title="AI Planning Suggestions"
+          aside={<span className="insights-tag-teal">Rule-Based Advisory</span>}
+        >
+          <p className="muted" style={{ fontSize: "0.86rem", margin: "0 0 14px" }}>
+            Actionable recommendations synthesized from your budget categories, vendor comparisons, and upcoming milestones:
+          </p>
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+            {planningSuggestions.map((item) => (
+              <div
+                key={item.id}
+                className={`insights-alert-row ${item.type === "over" ? "is-over" : item.type === "near" ? "is-near" : ""}`}
+                style={
+                  item.type === "ok"
+                    ? {
+                        background: "rgba(31, 122, 109, 0.06)",
+                        border: "1px solid rgba(31, 122, 109, 0.22)"
+                      }
+                    : undefined
+                }
+              >
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "4px" }}>
+                    <span className="insights-tag-soft">{item.tag}</span>
+                    <b style={{ color: "var(--plum-deep)", fontSize: "0.88rem" }}>{item.title}</b>
+                  </div>
+                  <p className="muted" style={{ margin: 0, fontSize: "0.82rem", lineHeight: 1.45 }}>
+                    {item.detail}
+                  </p>
+                </div>
+                <Link to={item.to} className="btn ghost" style={{ whiteSpace: "nowrap", fontSize: "0.78rem", padding: "6px 12px" }}>
+                  {item.cta}
+                </Link>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        <Card
+          title="Pending Milestones & Readiness"
+          aside={
+            <Link to="/planner" className="card-aside-link">
+              Open Timeline
+            </Link>
+          }
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "8px", marginBottom: "8px" }}>
+            <div className="num" style={{ margin: 0, fontSize: "1.45rem" }}>
+              {completedTasksCount}/{totalTasksCount} <small>milestones done</small>
+            </div>
+            <span className="muted" style={{ fontSize: "0.82rem", fontWeight: 700 }}>
+              {pendingMilestones.length} pending
+            </span>
+          </div>
+          <Progress v={totalTasksCount ? (completedTasksCount / totalTasksCount) * 100 : 0} />
+
+          {pendingMilestones.length === 0 ? (
+            <div className="empty" style={{ padding: "18px 12px", marginTop: "12px" }}>
+              {totalTasksCount > 0
+                ? "All ceremony milestones are complete. You are on track for the celebrations!"
+                : "No milestones yet. Add ceremonies or load a ritual pack in Planner."}
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "14px" }}>
+              {pendingMilestones.slice(0, 4).map((m) => (
+                <div
+                  key={`${m.eventId}-${m.id}`}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "10px",
+                    flexWrap: "wrap",
+                    padding: "9px 12px",
+                    borderRadius: "10px",
+                    background: "var(--bg-warm)",
+                    border: "1px solid var(--line)"
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: "1 1 180px" }}>
+                    <b style={{ display: "block", fontSize: "0.86rem", color: "var(--plum-deep)" }}>{m.t}</b>
+                    <small className="muted" style={{ fontSize: "0.76rem" }}>
+                      {m.eventName}
+                      {m.eventDate ? ` · ${formatDate(m.eventDate, { day: "numeric", month: "short" })}` : ""}
+                    </small>
+                  </div>
+                  <span className="insights-tag-amber">{m.who || "Family"}</span>
+                </div>
+              ))}
+              {pendingMilestones.length > 4 && (
+                <Link to="/planner" className="insights-pkg-link" style={{ marginTop: "4px" }}>
+                  <span>View all {pendingMilestones.length} pending milestones</span>
+                  <Icon name="arrowRight" size={12} />
+                </Link>
+              )}
+            </div>
+          )}
+        </Card>
       </div>
 
       {/* Grid: Theme Affinity & Category Focus */}
