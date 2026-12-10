@@ -1,20 +1,34 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "../context/StoreContext";
 import Arch from "./Arch";
 import Icon from "./Icons";
 import Stars from "./Stars";
 import { inr, toneForId } from "../utils/helpers";
+import { normalizeImageSrc } from "../utils/imageUtils";
 
 function VendorCard({ v, compare, toggleCompare, compareDisabled = false, highlightTheme = false }) {
   const { s, set } = useStore();
+  const [imgFailed, setImgFailed] = useState(false);
+  const imageSrc = normalizeImageSrc(v.image);
   const saved = (s.saved || []).some((x) => String(x) === String(v.id));
   const matchesTheme = highlightTheme && s.theme && (v.themes || []).includes(s.theme);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [v.image]);
 
   return (
     <article className="vendor">
       <Link to={`/vendors/${v.id}`} className="vendor-card-media">
-        {v.image ? (
-          <img src={v.image} alt={v.name} className="vendor-card-img" loading="lazy" />
+        {imageSrc && !imgFailed ? (
+          <img
+            src={imageSrc}
+            alt={v.name}
+            className="vendor-card-img"
+            loading="lazy"
+            onError={() => setImgFailed(true)}
+          />
         ) : (
           <Arch tone={toneForId(v.id)} className="thumb">
             <span>{(v.name || "SV").split(" ").map((w) => w[0]).slice(0, 2).join("")}</span>

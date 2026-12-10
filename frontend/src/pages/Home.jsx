@@ -5,6 +5,7 @@ import Icon from "../components/Icons";
 import VendorCard from "../components/VendorCard";
 import { VENDORS, SHUBH_MUHURATS, REAL_STORIES, CATEGORY_CARDS } from "../data/mockData";
 import { inr, days, formatDate } from "../utils/helpers";
+import { normalizeImageSrc } from "../utils/imageUtils";
 
 function Home({ onOpenVip }) {
   const { s, set, vendors, siteContent } = useStore();
@@ -58,9 +59,9 @@ function Home({ onOpenVip }) {
       <section
         className="web-hero"
         style={
-          hero.image
+          normalizeImageSrc(hero.image)
             ? {
-                backgroundImage: `linear-gradient(135deg, rgba(26, 4, 25, 0.88), rgba(76, 21, 68, 0.74)), url("${hero.image}")`,
+                backgroundImage: `linear-gradient(135deg, rgba(26, 4, 25, 0.88), rgba(76, 21, 68, 0.74)), url("${normalizeImageSrc(hero.image)}")`,
                 backgroundSize: "cover",
                 backgroundPosition: "center"
               }
@@ -215,7 +216,15 @@ function Home({ onOpenVip }) {
           {categories.map((c) => (
             <Link key={c.cat} to={`/vendors?cat=${c.cat}`} className="category-card">
               <div className="cat-card-img-wrap">
-                <img src={c.image} alt={c.title} className="cat-card-img" loading="lazy" />
+                <img
+                  src={normalizeImageSrc(c.image) || "/images/categories/cat-venues.jpg"}
+                  alt={c.title}
+                  className="cat-card-img"
+                  loading="lazy"
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                  }}
+                />
                 <div className="cat-icon-badge" aria-hidden="true">
                   <Icon name={c.icon} size={20} color="var(--gold-rich)" />
                 </div>
@@ -423,10 +432,14 @@ function Home({ onOpenVip }) {
             <article key={story.id} className="story-card">
               <div className="story-couple">
                 <img
-                  src={story.image || "/images/stories/tanvi-siddharth.jpg"}
+                  src={normalizeImageSrc(story.image) || "/images/stories/tanvi-siddharth.jpg"}
                   alt={story.couple}
                   className="story-avatar-img"
                   loading="lazy"
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = "/images/stories/tanvi-siddharth.jpg";
+                  }}
                 />
                 <div className="story-couple-meta">
                   <h4>{story.couple}</h4>

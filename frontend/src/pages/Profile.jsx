@@ -6,6 +6,7 @@ import Icon from "../components/Icons";
 import Stars from "../components/Stars";
 import { VENDORS } from "../data/mockData";
 import { inr, newId, toneForId } from "../utils/helpers";
+import { normalizeImageSrc } from "../utils/imageUtils";
 
 function Profile() {
   const { id } = useParams();
@@ -16,14 +17,18 @@ function Profile() {
   const [note, setNote] = useState("");
   const [quoteErr, setQuoteErr] = useState("");
   const [submittedPkg, setSubmittedPkg] = useState("");
+  const [imgFailed, setImgFailed] = useState(false);
   const lastTrackedIdRef = useRef(null);
+
+  const heroImageSrc = normalizeImageSrc(v?.image);
 
   useEffect(() => {
     setPk(0);
     setNote("");
     setSubmittedPkg("");
     setQuoteErr("");
-  }, [id]);
+    setImgFailed(false);
+  }, [id, v?.image]);
 
   useEffect(() => {
     if (v && lastTrackedIdRef.current !== String(v.id)) {
@@ -101,8 +106,13 @@ function Profile() {
 
       <div className="profile">
         <div className="profile-hero-media">
-          {v.image ? (
-            <img src={v.image} alt={v.name} className="profile-hero-img" />
+          {heroImageSrc && !imgFailed ? (
+            <img
+              src={heroImageSrc}
+              alt={v.name}
+              className="profile-hero-img"
+              onError={() => setImgFailed(true)}
+            />
           ) : (
             <Arch tone={toneForId(v.id)} className="pArch">
               <span style={{ fontSize: "2rem", marginBottom: "8px" }}>

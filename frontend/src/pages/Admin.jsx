@@ -2,57 +2,59 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { API_BASE, useStore } from "../context/StoreContext";
 import Arch from "../components/Arch";
 import Icon from "../components/Icons";
+import ImageUploadField from "../components/ImageUploadField";
 import { inr } from "../utils/helpers";
+import { isLocalFilePath, normalizeImageSrc } from "../utils/imageUtils";
 
 const EMPTY_VENDOR = {
   name: "",
   cat: "Venue",
-  city: "Jaipur",
-  rating: 4.8,
-  base: 250000,
-  exp: "8+ yrs",
+  city: "",
+  rating: "",
+  base: "",
+  exp: "",
   verified: true,
   tagline: "",
-  image: "/images/vendors/rang-mahal.jpg",
-  themesText: "Royal Heritage, Floral Pastel",
-  verifiedPointsText: "Studio Audited, Fixed-Price Guarantee, Backup Team On-Call",
-  packagesText: "Standard Package | 250000 | Full day service with dedicated coordinator\nRoyal Package | 450000 | Complete multi-day luxury coverage"
+  image: "",
+  themesText: "",
+  verifiedPointsText: "",
+  packagesText: ""
 };
 
 const EMPTY_STORY = {
   couple: "",
-  city: "Jaipur",
+  city: "",
   venue: "",
-  theme: "Royal Heritage",
-  date: "February 2027",
-  guests: 300,
-  spendTier: "₹25L",
+  theme: "",
+  date: "",
+  guests: "",
+  spendTier: "",
   accent: "#7a1d36",
   quote: "",
-  image: "/images/stories/tanvi-siddharth.jpg",
-  ceremoniesText: "Mehendi, Sangeet, Saat Phere",
-  vendorsUsedText: "Rang Mahal Palace, Frame Stories"
+  image: "",
+  ceremoniesText: "",
+  vendorsUsedText: ""
 };
 
 const EMPTY_MUHURAT = {
-  date: "2027-05-14",
-  day: "Friday",
-  nakshatra: "Rohini Nakshatra",
-  tithi: "Shukla Tritiya",
-  muhuratTime: "06:30 PM - 11:45 PM",
-  season: "Summer Auspicious",
-  tag: "Auspicious Lagna",
-  highlight: "Ideal for Royal Courtyard & Evening Pheras"
+  date: "",
+  day: "",
+  nakshatra: "",
+  tithi: "",
+  muhuratTime: "",
+  season: "",
+  tag: "",
+  highlight: ""
 };
 
 const EMPTY_PACKAGE = {
   name: "",
   category: "Venue",
   vendor: "",
-  price: 200000,
-  priceFormatted: "₹2,00,000",
-  selections: 50,
-  tag: "Featured",
+  price: "",
+  priceFormatted: "",
+  selections: "",
+  tag: "",
   desc: ""
 };
 
@@ -290,14 +292,18 @@ export default function Admin() {
       showToast("Vendor name is required.", "error");
       return;
     }
-    const parsedRating = Number(vendorForm.rating);
+    const parsedRating = vendorForm.rating === "" ? 4.7 : Number(vendorForm.rating);
     if (!Number.isFinite(parsedRating) || parsedRating < 0 || parsedRating > 5) {
       showToast("Rating must be between 0 and 5.", "error");
       return;
     }
-    const parsedBase = Number(vendorForm.base);
+    const parsedBase = vendorForm.base === "" ? NaN : Number(vendorForm.base);
     if (!Number.isFinite(parsedBase) || parsedBase < 0) {
       showToast("Base price must be a non-negative number.", "error");
+      return;
+    }
+    if (isLocalFilePath(vendorForm.image)) {
+      showToast("Local file paths (like C:\\...) cannot load in browsers. Please click 'Upload Image' to upload the photo.", "error");
       return;
     }
     try {
@@ -310,7 +316,7 @@ export default function Admin() {
         exp: vendorForm.exp.trim(),
         verified: Boolean(vendorForm.verified),
         tagline: vendorForm.tagline.trim(),
-        image: vendorForm.image.trim(),
+        image: normalizeImageSrc(vendorForm.image),
         themes: vendorForm.themesText.split(",").map((x) => x.trim()).filter(Boolean),
         verifiedPoints: vendorForm.verifiedPointsText.split(",").map((x) => x.trim()).filter(Boolean),
         pk: parsePackages(vendorForm.packagesText)
@@ -381,6 +387,10 @@ export default function Admin() {
       showToast("Couple name and quote are required.", "error");
       return;
     }
+    if (isLocalFilePath(storyForm.image)) {
+      showToast("Local file paths (like C:\\...) cannot load in browsers. Please click 'Upload Image' to upload the photo.", "error");
+      return;
+    }
     try {
       const payload = {
         couple: storyForm.couple.trim(),
@@ -392,7 +402,7 @@ export default function Admin() {
         spendTier: storyForm.spendTier.trim(),
         accent: storyForm.accent,
         quote: storyForm.quote.trim(),
-        image: storyForm.image.trim(),
+        image: normalizeImageSrc(storyForm.image),
         ceremonies: storyForm.ceremoniesText.split(",").map((x) => x.trim()).filter(Boolean),
         vendorsUsed: storyForm.vendorsUsedText.split(",").map((x) => x.trim()).filter(Boolean)
       };
@@ -498,10 +508,29 @@ export default function Admin() {
   // --- SITE CONTENT & PACKAGES HANDLERS ---
   const handleSaveSiteContent = async (e) => {
     e.preventDefault();
+    if (isLocalFilePath(siteDraft.hero?.image)) {
+      showToast("Hero image uses a local file path. Please click 'Upload Image' instead.", "error");
+      return;
+    }
+    if ((siteDraft.categories || []).some((c) => isLocalFilePath(c.image))) {
+      showToast("A category card uses a local file path. Please click 'Upload Image' instead.", "error");
+      return;
+    }
     try {
+      const normalizedSite = {
+        ...siteDraft,
+        hero: {
+          ...(siteDraft.hero || {}),
+          image: normalizeImageSrc(siteDraft.hero?.image || "")
+        },
+        categories: (siteDraft.categories || []).map((c) => ({
+          ...c,
+          image: normalizeImageSrc(c.image || "")
+        }))
+      };
       await adminFetch("/api/admin/content/site", {
         method: "PUT",
-        body: JSON.stringify(siteDraft)
+        body: JSON.stringify(normalizedSite)
       });
       showToast("Home & site page content saved!");
       await loadAllAdminData();
@@ -1127,23 +1156,23 @@ export default function Admin() {
                   </select>
                 </div>
                 <div>
-                  <label style={labelStyle}>City</label>
-                  <input required value={vendorForm.city} onChange={(e) => setVendorForm({ ...vendorForm, city: e.target.value })} style={inputStyle} placeholder="Jaipur" />
+                  <label style={labelStyle}>City *</label>
+                  <input required value={vendorForm.city} onChange={(e) => setVendorForm({ ...vendorForm, city: e.target.value })} style={inputStyle} placeholder="e.g. Jaipur" />
                 </div>
               </div>
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "10px" }}>
                 <div>
-                  <label style={labelStyle}>Base Price (₹)</label>
-                  <input type="number" required value={vendorForm.base} onChange={(e) => setVendorForm({ ...vendorForm, base: e.target.value })} style={inputStyle} />
+                  <label style={labelStyle}>Base Price (₹) *</label>
+                  <input type="number" required value={vendorForm.base} onChange={(e) => setVendorForm({ ...vendorForm, base: e.target.value })} style={inputStyle} placeholder="e.g. 250000" />
                 </div>
                 <div>
                   <label style={labelStyle}>Rating</label>
-                  <input type="number" step="0.1" min="1" max="5" value={vendorForm.rating} onChange={(e) => setVendorForm({ ...vendorForm, rating: e.target.value })} style={inputStyle} />
+                  <input type="number" step="0.1" min="1" max="5" value={vendorForm.rating} onChange={(e) => setVendorForm({ ...vendorForm, rating: e.target.value })} style={inputStyle} placeholder="e.g. 4.8" />
                 </div>
                 <div>
                   <label style={labelStyle}>Experience</label>
-                  <input value={vendorForm.exp} onChange={(e) => setVendorForm({ ...vendorForm, exp: e.target.value })} style={inputStyle} placeholder="10+ yrs" />
+                  <input value={vendorForm.exp} onChange={(e) => setVendorForm({ ...vendorForm, exp: e.target.value })} style={inputStyle} placeholder="e.g. 8+ yrs" />
                 </div>
               </div>
 
@@ -1152,24 +1181,29 @@ export default function Admin() {
                 <input value={vendorForm.tagline} onChange={(e) => setVendorForm({ ...vendorForm, tagline: e.target.value })} style={inputStyle} placeholder="Short editorial description" />
               </div>
 
-              <div>
-                <label style={labelStyle}>Image URL / Path</label>
-                <input value={vendorForm.image} onChange={(e) => setVendorForm({ ...vendorForm, image: e.target.value })} style={inputStyle} placeholder="/images/vendors/rang-mahal.jpg or https://..." />
-              </div>
+              <ImageUploadField
+                label="Vendor Image (Upload or URL / Path)"
+                value={vendorForm.image}
+                onChange={(val) => setVendorForm({ ...vendorForm, image: val })}
+                placeholder="/images/vendors/rang-mahal.jpg or https://..."
+                inputStyle={inputStyle}
+                labelStyle={labelStyle}
+                onErrorToast={showToast}
+              />
 
               <div>
                 <label style={labelStyle}>Themes (comma-separated)</label>
-                <input value={vendorForm.themesText} onChange={(e) => setVendorForm({ ...vendorForm, themesText: e.target.value })} style={inputStyle} />
+                <input value={vendorForm.themesText} onChange={(e) => setVendorForm({ ...vendorForm, themesText: e.target.value })} style={inputStyle} placeholder="e.g. Royal Heritage, Floral Pastel" />
               </div>
 
               <div>
                 <label style={labelStyle}>Verified Audit Points (comma-separated)</label>
-                <input value={vendorForm.verifiedPointsText} onChange={(e) => setVendorForm({ ...vendorForm, verifiedPointsText: e.target.value })} style={inputStyle} />
+                <input value={vendorForm.verifiedPointsText} onChange={(e) => setVendorForm({ ...vendorForm, verifiedPointsText: e.target.value })} style={inputStyle} placeholder="e.g. Studio Audited, Fixed-Price Guarantee" />
               </div>
 
               <div>
                 <label style={labelStyle}>Packages (1 per line: Name | Price | Description)</label>
-                <textarea rows={3} value={vendorForm.packagesText} onChange={(e) => setVendorForm({ ...vendorForm, packagesText: e.target.value })} style={{ ...inputStyle, fontFamily: "inherit" }} />
+                <textarea rows={3} value={vendorForm.packagesText} onChange={(e) => setVendorForm({ ...vendorForm, packagesText: e.target.value })} style={{ ...inputStyle, fontFamily: "inherit" }} placeholder={"Standard Package | 250000 | Full day service\nRoyal Package | 450000 | Multi-day luxury coverage"} />
               </div>
 
               <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.86rem", fontWeight: 600, cursor: "pointer" }}>
@@ -1211,12 +1245,32 @@ export default function Admin() {
                     }}
                   >
                     <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                      {v.image && (
+                      {normalizeImageSrc(v.image) ? (
                         <img
-                          src={v.image}
+                          src={normalizeImageSrc(v.image)}
                           alt={v.name}
-                          style={{ width: "54px", height: "54px", borderRadius: "8px", objectFit: "cover" }}
+                          onError={(e) => {
+                            e.currentTarget.style.display = "none";
+                          }}
+                          style={{ width: "54px", height: "54px", borderRadius: "8px", objectFit: "cover", flexShrink: 0 }}
                         />
+                      ) : (
+                        <div
+                          style={{
+                            width: "54px",
+                            height: "54px",
+                            borderRadius: "8px",
+                            background: "#EFE4EC",
+                            color: "#4C1544",
+                            display: "grid",
+                            placeItems: "center",
+                            fontWeight: 700,
+                            fontSize: "0.9rem",
+                            flexShrink: 0
+                          }}
+                        >
+                          {(v.name || "SV").split(" ").map((w) => w[0]).slice(0, 2).join("")}
+                        </div>
                       )}
                       <div>
                         <div style={{ fontWeight: 700, color: "#2E0A2A" }}>
@@ -1271,49 +1325,54 @@ export default function Admin() {
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                 <div>
                   <label style={labelStyle}>City</label>
-                  <input value={storyForm.city} onChange={(e) => setStoryForm({ ...storyForm, city: e.target.value })} style={inputStyle} />
+                  <input value={storyForm.city} onChange={(e) => setStoryForm({ ...storyForm, city: e.target.value })} style={inputStyle} placeholder="e.g. Jaipur" />
                 </div>
                 <div>
                   <label style={labelStyle}>Venue</label>
-                  <input value={storyForm.venue} onChange={(e) => setStoryForm({ ...storyForm, venue: e.target.value })} style={inputStyle} />
+                  <input value={storyForm.venue} onChange={(e) => setStoryForm({ ...storyForm, venue: e.target.value })} style={inputStyle} placeholder="e.g. Rang Mahal Palace" />
                 </div>
               </div>
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                 <div>
                   <label style={labelStyle}>Theme</label>
-                  <input value={storyForm.theme} onChange={(e) => setStoryForm({ ...storyForm, theme: e.target.value })} style={inputStyle} />
+                  <input value={storyForm.theme} onChange={(e) => setStoryForm({ ...storyForm, theme: e.target.value })} style={inputStyle} placeholder="e.g. Royal Heritage" />
                 </div>
                 <div>
                   <label style={labelStyle}>Date Label</label>
-                  <input value={storyForm.date} onChange={(e) => setStoryForm({ ...storyForm, date: e.target.value })} style={inputStyle} placeholder="December 2026" />
+                  <input value={storyForm.date} onChange={(e) => setStoryForm({ ...storyForm, date: e.target.value })} style={inputStyle} placeholder="e.g. December 2026" />
                 </div>
               </div>
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                 <div>
                   <label style={labelStyle}>Guests</label>
-                  <input type="number" value={storyForm.guests} onChange={(e) => setStoryForm({ ...storyForm, guests: e.target.value })} style={inputStyle} />
+                  <input type="number" value={storyForm.guests} onChange={(e) => setStoryForm({ ...storyForm, guests: e.target.value })} style={inputStyle} placeholder="e.g. 300" />
                 </div>
                 <div>
                   <label style={labelStyle}>Spend Tier</label>
-                  <input value={storyForm.spendTier} onChange={(e) => setStoryForm({ ...storyForm, spendTier: e.target.value })} style={inputStyle} placeholder="₹28L" />
+                  <input value={storyForm.spendTier} onChange={(e) => setStoryForm({ ...storyForm, spendTier: e.target.value })} style={inputStyle} placeholder="e.g. ₹28L" />
                 </div>
               </div>
 
               <div>
                 <label style={labelStyle}>Quote *</label>
-                <textarea rows={3} required value={storyForm.quote} onChange={(e) => setStoryForm({ ...storyForm, quote: e.target.value })} style={{ ...inputStyle, fontFamily: "inherit" }} />
+                <textarea rows={3} required value={storyForm.quote} onChange={(e) => setStoryForm({ ...storyForm, quote: e.target.value })} style={{ ...inputStyle, fontFamily: "inherit" }} placeholder="Share couple's experience..." />
               </div>
 
-              <div>
-                <label style={labelStyle}>Image URL / Path</label>
-                <input value={storyForm.image} onChange={(e) => setStoryForm({ ...storyForm, image: e.target.value })} style={inputStyle} />
-              </div>
+              <ImageUploadField
+                label="Story Image (Upload or URL / Path)"
+                value={storyForm.image}
+                onChange={(val) => setStoryForm({ ...storyForm, image: val })}
+                placeholder="/images/stories/tanvi-siddharth.jpg or https://..."
+                inputStyle={inputStyle}
+                labelStyle={labelStyle}
+                onErrorToast={showToast}
+              />
 
               <div>
                 <label style={labelStyle}>Vendors Used (comma-separated)</label>
-                <input value={storyForm.vendorsUsedText} onChange={(e) => setStoryForm({ ...storyForm, vendorsUsedText: e.target.value })} style={inputStyle} />
+                <input value={storyForm.vendorsUsedText} onChange={(e) => setStoryForm({ ...storyForm, vendorsUsedText: e.target.value })} style={inputStyle} placeholder="e.g. Rang Mahal Palace, Frame Stories" />
               </div>
 
               <button type="submit" style={{ padding: "11px 16px", borderRadius: "10px", border: "none", background: "#4C1544", color: "#F8DE9C", fontWeight: 700, cursor: "pointer" }}>
@@ -1383,40 +1442,40 @@ export default function Admin() {
                 </div>
                 <div>
                   <label style={labelStyle}>Day</label>
-                  <input value={muhuratForm.day} onChange={(e) => setMuhuratForm({ ...muhuratForm, day: e.target.value })} style={inputStyle} />
+                  <input value={muhuratForm.day} onChange={(e) => setMuhuratForm({ ...muhuratForm, day: e.target.value })} style={inputStyle} placeholder="Auto-filled from date" />
                 </div>
               </div>
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                 <div>
                   <label style={labelStyle}>Nakshatra</label>
-                  <input value={muhuratForm.nakshatra} onChange={(e) => setMuhuratForm({ ...muhuratForm, nakshatra: e.target.value })} style={inputStyle} />
+                  <input value={muhuratForm.nakshatra} onChange={(e) => setMuhuratForm({ ...muhuratForm, nakshatra: e.target.value })} style={inputStyle} placeholder="e.g. Rohini Nakshatra" />
                 </div>
                 <div>
                   <label style={labelStyle}>Tithi</label>
-                  <input value={muhuratForm.tithi} onChange={(e) => setMuhuratForm({ ...muhuratForm, tithi: e.target.value })} style={inputStyle} />
+                  <input value={muhuratForm.tithi} onChange={(e) => setMuhuratForm({ ...muhuratForm, tithi: e.target.value })} style={inputStyle} placeholder="e.g. Shukla Tritiya" />
                 </div>
               </div>
 
               <div>
                 <label style={labelStyle}>Muhurat Timing</label>
-                <input value={muhuratForm.muhuratTime} onChange={(e) => setMuhuratForm({ ...muhuratForm, muhuratTime: e.target.value })} style={inputStyle} />
+                <input value={muhuratForm.muhuratTime} onChange={(e) => setMuhuratForm({ ...muhuratForm, muhuratTime: e.target.value })} style={inputStyle} placeholder="e.g. 06:30 PM - 11:45 PM" />
               </div>
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                 <div>
                   <label style={labelStyle}>Season Badge</label>
-                  <input value={muhuratForm.season} onChange={(e) => setMuhuratForm({ ...muhuratForm, season: e.target.value })} style={inputStyle} />
+                  <input value={muhuratForm.season} onChange={(e) => setMuhuratForm({ ...muhuratForm, season: e.target.value })} style={inputStyle} placeholder="e.g. Summer Auspicious" />
                 </div>
                 <div>
                   <label style={labelStyle}>Tag</label>
-                  <input value={muhuratForm.tag} onChange={(e) => setMuhuratForm({ ...muhuratForm, tag: e.target.value })} style={inputStyle} />
+                  <input value={muhuratForm.tag} onChange={(e) => setMuhuratForm({ ...muhuratForm, tag: e.target.value })} style={inputStyle} placeholder="e.g. Auspicious Lagna" />
                 </div>
               </div>
 
               <div>
                 <label style={labelStyle}>Highlight Note</label>
-                <input value={muhuratForm.highlight} onChange={(e) => setMuhuratForm({ ...muhuratForm, highlight: e.target.value })} style={inputStyle} />
+                <input value={muhuratForm.highlight} onChange={(e) => setMuhuratForm({ ...muhuratForm, highlight: e.target.value })} style={inputStyle} placeholder="e.g. Ideal for Royal Courtyard & Evening Pheras" />
               </div>
 
               <button type="submit" style={{ padding: "11px 16px", borderRadius: "10px", border: "none", background: "#4C1544", color: "#F8DE9C", fontWeight: 700, cursor: "pointer" }}>
@@ -1493,11 +1552,17 @@ export default function Admin() {
                   <label style={labelStyle}>Hero Highlight Text</label>
                   <input value={siteDraft.hero?.titleHighlight || ""} onChange={(e) => setSiteDraft({ ...siteDraft, hero: { ...siteDraft.hero, titleHighlight: e.target.value } })} style={inputStyle} />
                 </div>
-                <div>
-                  <label style={labelStyle}>Hero Image Path / URL</label>
-                  <input value={siteDraft.hero?.image || ""} onChange={(e) => setSiteDraft({ ...siteDraft, hero: { ...siteDraft.hero, image: e.target.value } })} style={inputStyle} />
-                </div>
               </div>
+
+              <ImageUploadField
+                label="Hero Background Image (Upload or URL / Path)"
+                value={siteDraft.hero?.image || ""}
+                onChange={(val) => setSiteDraft({ ...siteDraft, hero: { ...siteDraft.hero, image: val } })}
+                placeholder="/images/hero/hero-palace.jpg or https://..."
+                inputStyle={inputStyle}
+                labelStyle={labelStyle}
+                onErrorToast={showToast}
+              />
 
               <div>
                 <label style={labelStyle}>Hero Subtitle</label>
@@ -1578,6 +1643,19 @@ export default function Admin() {
                         style={{ ...inputStyle, fontFamily: "inherit" }}
                         placeholder="Description"
                       />
+                      <ImageUploadField
+                        label={`${catItem.cat} Card Image`}
+                        value={catItem.image || ""}
+                        onChange={(val) => {
+                          const next = [...siteDraft.categories];
+                          next[idx] = { ...next[idx], image: val };
+                          setSiteDraft({ ...siteDraft, categories: next });
+                        }}
+                        placeholder="/images/categories/cat-venues.jpg"
+                        inputStyle={inputStyle}
+                        labelStyle={labelStyle}
+                        onErrorToast={showToast}
+                      />
                     </div>
                   ))}
                 </div>
@@ -1599,7 +1677,7 @@ export default function Admin() {
                 </div>
                 <div>
                   <label style={labelStyle}>Package Name *</label>
-                  <input required value={packageForm.name} onChange={(e) => setPackageForm({ ...packageForm, name: e.target.value })} style={inputStyle} />
+                  <input required value={packageForm.name} onChange={(e) => setPackageForm({ ...packageForm, name: e.target.value })} style={inputStyle} placeholder="e.g. Full Weekend Heritage Suite" />
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                   <div>
@@ -1610,7 +1688,7 @@ export default function Admin() {
                   </div>
                   <div>
                     <label style={labelStyle}>Vendor</label>
-                    <input value={packageForm.vendor} onChange={(e) => setPackageForm({ ...packageForm, vendor: e.target.value })} style={inputStyle} />
+                    <input value={packageForm.vendor} onChange={(e) => setPackageForm({ ...packageForm, vendor: e.target.value })} style={inputStyle} placeholder="e.g. Rang Mahal Palace" />
                   </div>
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
@@ -1633,26 +1711,27 @@ export default function Admin() {
                         });
                       }}
                       style={inputStyle}
+                      placeholder="e.g. 200000"
                     />
                   </div>
                   <div>
                     <label style={labelStyle}>Display Price</label>
-                    <input value={packageForm.priceFormatted} onChange={(e) => setPackageForm({ ...packageForm, priceFormatted: e.target.value })} style={inputStyle} placeholder="₹2,00,000" />
+                    <input value={packageForm.priceFormatted} onChange={(e) => setPackageForm({ ...packageForm, priceFormatted: e.target.value })} style={inputStyle} placeholder="e.g. ₹2,00,000" />
                   </div>
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                   <div>
                     <label style={labelStyle}>Tag</label>
-                    <input value={packageForm.tag} onChange={(e) => setPackageForm({ ...packageForm, tag: e.target.value })} style={inputStyle} />
+                    <input value={packageForm.tag} onChange={(e) => setPackageForm({ ...packageForm, tag: e.target.value })} style={inputStyle} placeholder="e.g. Featured" />
                   </div>
                   <div>
                     <label style={labelStyle}>Selections Count</label>
-                    <input type="number" value={packageForm.selections} onChange={(e) => setPackageForm({ ...packageForm, selections: e.target.value })} style={inputStyle} />
+                    <input type="number" value={packageForm.selections} onChange={(e) => setPackageForm({ ...packageForm, selections: e.target.value })} style={inputStyle} placeholder="e.g. 50" />
                   </div>
                 </div>
                 <div>
                   <label style={labelStyle}>Description</label>
-                  <textarea rows={2} value={packageForm.desc} onChange={(e) => setPackageForm({ ...packageForm, desc: e.target.value })} style={{ ...inputStyle, fontFamily: "inherit" }} />
+                  <textarea rows={2} value={packageForm.desc} onChange={(e) => setPackageForm({ ...packageForm, desc: e.target.value })} style={{ ...inputStyle, fontFamily: "inherit" }} placeholder="Short package summary" />
                 </div>
                 <button type="submit" style={{ padding: "10px 16px", borderRadius: "10px", border: "none", background: "#4C1544", color: "#F8DE9C", fontWeight: 700, cursor: "pointer" }}>
                   {editingPackageId !== null ? "Update Package" : "Add Package"}
