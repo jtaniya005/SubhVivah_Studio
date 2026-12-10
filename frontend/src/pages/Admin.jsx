@@ -916,7 +916,7 @@ export default function Admin() {
 
       {/* Tabs Navigation */}
       <div style={{ background: "#FFFFFF", borderBottom: "1px solid #E7DDD6", padding: "0 28px" }}>
-        <div style={{ maxWidth: "1280px", margin: "0 auto", display: "flex", gap: "6px", overflowX: "auto" }}>
+        <div style={{ maxWidth: "1280px", margin: "0 auto", display: "flex", gap: "4px", flexWrap: "wrap" }}>
           {[
             { id: "overview", label: "Overview" },
             { id: "users", label: `Users & Logins (${users.length})` },
@@ -931,13 +931,13 @@ export default function Admin() {
                 key={item.id}
                 onClick={() => setTab(item.id)}
                 style={{
-                  padding: "14px 18px",
+                  padding: "13px 14px",
                   border: "none",
                   borderBottom: active ? "3px solid #4C1544" : "3px solid transparent",
                   background: "transparent",
                   color: active ? "#4C1544" : "#6D5B69",
                   fontWeight: active ? 700 : 600,
-                  fontSize: "0.88rem",
+                  fontSize: "0.86rem",
                   cursor: "pointer",
                   whiteSpace: "nowrap"
                 }}
@@ -1069,7 +1069,11 @@ export default function Admin() {
                             )}
                           </div>
                           <div style={{ fontSize: "0.85rem", color: "#533A4E", marginTop: "3px" }}>
-                            {u.email} · Joined: {fmtDateTime(u.createdAt)} · <b>{u.loginCount} logins</b> · Last: {fmtDateTime(u.lastLoginAt)}
+                            {u.email} · Joined: {fmtDateTime(u.createdAt)} ·{" "}
+                            <b>
+                              {u.loginCount} {u.loginCount === 1 ? "login" : "logins"}
+                            </b>{" "}
+                            · Last: {fmtDateTime(u.lastLoginAt)}
                           </div>
                           {u.planSummary && (
                             <div style={{ fontSize: "0.82rem", color: "#6D5B69", marginTop: "5px" }}>
